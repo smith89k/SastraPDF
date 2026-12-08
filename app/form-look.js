@@ -67,7 +67,7 @@ async function fix(bytes, textPdf) {
   if (!textPdf || !search(bytes, '/NeedAppearances true')) return bytes;   // pdf.js sets it only when a box got no look
   // Rewriting a signed file breaks its signature, and pdf-lib can't write a protected one: those stay as pdf.js left them.
   if (search(bytes, '/Encrypt') || search(bytes, '/ByteRange')) return bytes;
-  const { PDFDocument, PDFName, PDFDict, PDFString, PDFTextField, PDFNumber } = PDFLib;
+  const { PDFDocument, PDFName, PDFDict, PDFString, PDFTextField, PDFNumber, decodePDFRawStream } = PDFLib;
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const form = doc.getForm(), acro = form.acroForm.dict;
   let drawn = 0, missed = 0;
@@ -93,6 +93,10 @@ async function fix(bytes, textPdf) {
       let pdf = null; try { pdf = await textPdf(style); } catch (e) { console.warn(e); }
       if (!pdf || !pdf.length) { missed++; continue; }
       const [page] = await doc.embedPdf(pdf, [0]);
+      await page.embed();   // now, so its drawing can be copied into the look below
+      const sx = doc.context.lookup(page.ref), body = decodePDFRawStream(sx).decode();
+      const sxRes = sx.dict.get(PDFName.of('Resources')), sxM = sx.dict.lookup(PDFName.of('Matrix'))?.asArray?.().map(n => n.asNumber());
+      doc.context.delete(page.ref);
       const tw = style.width, th = style.height;
       // the box's own background and border (as pdf.js draws them), then the text page, its top at the box's top
       let ops = '';
@@ -100,11 +104,15 @@ async function fix(bytes, textPdf) {
       const bc = colour(mk?.getBorderColor?.() ? w.dict.lookup(PDFName.of('MK')).lookup(PDFName.of('BC')) : null);
       if (bg) ops += `${bg.map(fmt).join(' ')} rg 0 0 ${fmt(tw)} ${fmt(th)} re f\n`;
       if (bc && bw > 0) ops += `${fmt(bw)} w ${bc.map(fmt).join(' ')} RG ${fmt(bw / 2)} ${fmt(bw / 2)} ${fmt(tw - bw)} ${fmt(th - bw)} re S\n`;
-      ops += `/Tx BMC q 1 0 0 1 0 ${fmt(th - page.height)} cm /SxText Do Q EMC`;
+      // The text page's own drawing, written out inside the text part (clipped to the box). Not a Do of the page as a
+      // drawing of its own: Acrobat throws such a look away and draws the box again with the form's font — blank for Khmer.
+      ops += `/Tx BMC q 0 0 ${fmt(tw)} ${fmt(th)} re W n 1 0 0 1 0 ${fmt(th - page.height)} cm${sxM ? ' ' + sxM.map(fmt).join(' ') + ' cm' : ''}\n`;
+      const end = '\nQ EMC', enc = t => Uint8Array.from(t, c => c.charCodeAt(0));
+      const all = new Uint8Array(ops.length + body.length + end.length);
+      all.set(enc(ops)); all.set(body, ops.length); all.set(enc(end), ops.length + body.length);
       const matrix = rot === 90 ? [0, 1, -1, 0, r.width, 0] : rot === 180 ? [-1, 0, 0, -1, r.width, r.height] : rot === 270 ? [0, -1, 1, 0, 0, r.height] : [1, 0, 0, 1, 0, 0];
-      const xo = doc.context.stream(ops, {
-        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, tw, th], Matrix: matrix,
-        Resources: { XObject: { SxText: page.ref } }, SastraLook: PDFString.of(key)
+      const xo = doc.context.flateStream(all, {
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, tw, th], Matrix: matrix, Resources: sxRes, SastraLook: PDFString.of(key)
       });
       w.dict.set(PDFName.of('AP'), doc.context.obj({ N: doc.context.register(xo) }));
       drawn++;

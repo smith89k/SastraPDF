@@ -1,8 +1,10 @@
 /* Form boxes over the page (app/forms.js). The layout rules are pdf.js 6.4.299's own (web/pdf_viewer.css,
    .annotationLayer, widgets only); the look on top is Acrobat's: light blue boxes, required ones outlined in red.
-   The page is always white, so the colours are the same in both themes. */
+   The page is always white, so the colours are the same in both themes.
+   isolation: pdf.js numbers each box one higher (a 280-box form reaches 560), so without a stack of its own the
+   layer pokes through the app's boxes (.modal-bg is 60). */
 #pages{--user-unit:1;--total-scale-factor:calc(var(--scale-factor, 1) * var(--user-unit));--scale-round-x:1px;--scale-round-y:1px}
-.page>.annotationLayer{position:absolute;top:0;left:0;pointer-events:none;transform-origin:0 0;color-scheme:only light;
+.page>.annotationLayer{position:absolute;top:0;left:0;pointer-events:none;isolation:isolate;transform-origin:0 0;color-scheme:only light;
   --input-focus-border-color:#3b6fd8;--input-focus-outline:1px solid #fff;--input-hover-border-color:#000;--form-fill:rgb(204,215,255)}
 .annotationLayer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
 .annotationLayer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
