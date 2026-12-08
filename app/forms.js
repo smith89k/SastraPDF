@@ -140,6 +140,7 @@
     if (api.active() !== d) return;   // other documents build fresh layers when shown
     for (const el of document.querySelectorAll('#pages > .page')) {
       if (!el.querySelector(':scope > .annotationLayer')) continue;
+      keepCanvases(d, el);   // the page isn't drawn again, so the new layer takes the tick drawings the old one had
       drop(el);
       const i = +el.dataset.i, page = await d.pdf.getPage(i + 1);
       await layer(d, i, el, page, page.getViewport({ scale: d.zoom }));
@@ -175,10 +176,25 @@
 
   // page.render options: forms draw their boxes in the layer (the canvas leaves them out); thumbnails and other
   // pictures draw the boxes with the typed values in.
-  function renderOpts(d, kind) {
+  function renderOpts(d, kind, el) {
     if (!live(d)) return {};
     const { AnnotationMode } = lib();
-    return { annotationMode: kind === 'thumb' ? AnnotationMode.ENABLE_STORAGE : AnnotationMode.ENABLE_FORMS };
+    if (kind === 'thumb') return { annotationMode: AnnotationMode.ENABLE_STORAGE };
+    // Tick boxes and radios (and some read-only boxes) get their looks drawn on small canvases of their own, which the
+    // layer puts in the box and CSS shows or hides by the tick: one map per page element, shared with the layer.
+    return { annotationMode: AnnotationMode.ENABLE_FORMS, ...(el ? { annotationCanvasMap: canvasMap(d, el) } : {}) };
+  }
+  function canvasMap(d, el) {
+    if (!el._formCanvases || el._formCanvases.pdf !== d.pdf) el._formCanvases = { pdf: d.pdf, map: new Map() };
+    return el._formCanvases.map;
+  }
+  // A layer rebuilt without drawing the page again: hand its box canvases back to the map (pdf.js uses them up).
+  function keepCanvases(d, el) {
+    const map = canvasMap(d, el);
+    for (const s of el.querySelectorAll(':scope > .annotationLayer [data-annotation-id]')) {
+      const cs = [...s.querySelectorAll(':scope > canvas.annotationContent')];
+      if (cs.length && !map.has(s.dataset.annotationId)) map.set(s.dataset.annotationId, cs[0].hasAttribute('data-canvas-name') ? cs : cs[0]);
+    }
   }
 
   // Links, buttons that go to pages and the like: the app has no link handling on pages, so they do nothing here.
@@ -195,7 +211,7 @@
   async function layer(d, i, el, page, vp) {
     if (!live(d)) return;
     const old = el.querySelector(':scope > .annotationLayer');
-    if (old && old._pdf === d.pdf) return;
+    if (old && old._pdf === d.pdf) { try { old._layer?.update({ viewport: vp || page.getViewport({ scale: 1 }) }); } catch (e) { console.warn(e); } return; }   // the page was drawn again: its new box canvases go in
     old?.remove();
     const div = document.createElement('div');
     div.className = 'annotationLayer'; div._pdf = d.pdf;
@@ -207,7 +223,8 @@
       if (!div.isConnected || d.pdf !== div._pdf) return;
       holdReset(d, div, new Set(annotations.filter(a => a.resetForm).map(a => a.id)));
       const viewport = vp || page.getViewport({ scale: 1 });
-      const L = new (lib().AnnotationLayer)({ div, page, viewport, accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null, linkService: linkService(d), annotationStorage: d.pdf.annotationStorage });
+      const L = new (lib().AnnotationLayer)({ div, page, viewport, accessibilityManager: null, annotationCanvasMap: canvasMap(d, el), annotationEditorUIManager: null, structTreeLayer: null, linkService: linkService(d), annotationStorage: d.pdf.annotationStorage });
+      div._layer = L;
       await L.render({
         annotations, viewport, linkService: linkService(d), renderForms: true, annotationStorage: d.pdf.annotationStorage,
         enableScripting: !!d.form.script, hasJSActions: !!d.form.script, fieldObjects: d.form.objects, imageResourcesPath: ''

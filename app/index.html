@@ -1451,7 +1451,7 @@ async function drawPage(d, i, el){
     // Shown 1:1, the canvas is opaque, so Chromium draws the text with ClearType as Acrobat does. A canvas held to the
     // 4800 px limit is stretched: it stays transparent (grey edges), since stretched colour fringes look worse.
     const ctx = c.getContext('2d', scale < want ? undefined : { alpha:false }); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
-    job.task = page.render({ canvasContext:ctx, viewport:vp, ...SastraForms.renderOpts(d) });
+    job.task = page.render({ canvasContext:ctx, viewport:vp, ...SastraForms.renderOpts(d, 'page', el) });
     await job.task.promise;
     if (job.cancelled || gen !== d.viewGen) return;
     const old = el.querySelector(':scope > canvas'); if (old) { old.width = old.height = 0; old.replaceWith(c); } else el.prepend(c);
