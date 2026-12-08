@@ -6,6 +6,7 @@
   'use strict';
   const WIDGET = 20;   // pdf.js AnnotationType.WIDGET
   const FILLABLE = new Set(['text', 'checkbox', 'radiobutton', 'combobox', 'listbox', 'button']);
+  let lastUpdate = 0;
   const TEXT = 'This file has form fields you can fill in.';
   const XFA = "This form needs Adobe's dynamic forms (XFA), which Sastra PDF can't fill.";
   const NOFILL = "This file is protected: its form can't be filled in.";
@@ -44,13 +45,14 @@
       const perms = await d.pdf.getPermissions(), F = lib().PermissionFlag;
       form.canFill = !perms || perms.includes(F.FILL_INTERACTIVE_FORMS) || perms.includes(F.MODIFY_ANNOTATIONS);
     } catch {}
-    if (live(d)) await startScripts(d, meta);
+    form.meta = meta;
+    if (live(d)) await startScripts(d);
     return form;
   }
 
   // The form's scripts: only for files that have some (a field action or a document script).
-  async function startScripts(d, meta) {
-    const form = d.form;
+  async function startScripts(d) {
+    const form = d.form, meta = form.meta;
     let docActions = null, calcOrder = null;
     try { [docActions, calcOrder] = await Promise.all([d.pdf.getJSActions(), d.pdf.getCalculationOrderIds()]); } catch (e) { console.warn(e); }
     const fieldActions = [...form.objects.values()].flat().some(f => f.actions && (f.actions.size ?? Object.keys(f.actions).length));   // a Map from pdf.js
@@ -59,7 +61,7 @@
     const docInfo = { ...(meta?.info || {}), baseURL: '', filesize: d.bytes.length, filename: d.name, metadata: meta?.metadata?.getRaw?.(),
       authors: meta?.metadata?.get?.('dc:creator'), numPages: d.n, URL: '', actions: docActions };
     const script = await root.SastraFormScript.create({
-      objects: form.objects, calcOrder, docInfo,
+      objects: objectsNow(d), calcOrder, docInfo,
       ui: { alert: msg => api.askChoice(msg, [['OK', 'primary']]), send: detail => { if (d.pdf === pdf) fromSandbox(d, detail); } }
     });
     if (!script) return;
@@ -70,8 +72,55 @@
     try { const page = await pdf.getPage(d.current + 1); script.dispatch({ id: 'page', name: 'PageOpen', pageNumber: d.current + 1, actions: await page.getJSActions() }); } catch {}
   }
 
+  // The field list for a sandbox, with the values as they are now (after an undo the storage differs from the file).
+  function objectsNow(d) {
+    const st = d.pdf.annotationStorage, out = new Map();
+    for (const [name, list] of d.form.objects) {
+      const copy = list.map(f => ({ ...f }));
+      let on;
+      for (const f of copy) {
+        const v = st.getRawValue(f.id);
+        if (!v || !('value' in v)) continue;
+        if (f.type === 'checkbox') f.value = v.value === true ? f.exportValues : v.value === false ? 'Off' : v.value;
+        else if (f.type === 'radiobutton') { if (v.value === true) on = f.exportValues; }
+        else f.value = v.value;
+      }
+      if (on !== undefined) for (const f of copy) if (f.type === 'radiobutton') f.value = on;
+      out.set(name, copy);
+    }
+    return out;
+  }
+
+  // Undo: the values typed on top of the file's bytes. null = none (the file as it is).
+  function values(d) {
+    if (!has(d) || !d.pdf) return null;
+    const { map, hash } = d.pdf.annotationStorage.serializable;
+    if (!map || !map.size) return null;
+    return { key: hash, map: structuredClone(Object.fromEntries(map)) };
+  }
+  // Put a snapshot back: the storage, the scripts' own copy of the values, and the boxes on screen.
+  async function setValues(d, snap) {
+    if (!has(d) || !d.pdf) return;
+    const st = d.pdf.annotationStorage, cur = values(d);
+    if ((cur?.key ?? '') === (snap?.key ?? '')) return;
+    for (const k of Object.keys(cur?.map || {})) st.remove(k);
+    for (const [k, v] of Object.entries(snap?.map || {})) st.setValue(k, structuredClone(v));
+    d.form.before = values(d);
+    if (d.form.script) { d.form.script.destroy(); d.form.script = null; d.form.eventBus = null; await startScripts(d); }
+    await relayer(d);
+  }
+  // The boxes drawn again from the storage (they keep their own copy of what they show).
+  async function relayer(d) {
+    if (api.active() !== d) return;   // other documents build fresh layers when shown
+    for (const el of document.querySelectorAll('#pages > .page')) {
+      if (!el.querySelector(':scope > .annotationLayer')) continue;
+      drop(el);
+      const i = +el.dataset.i, page = await d.pdf.getPage(i + 1);
+      await layer(d, i, el, page, page.getViewport({ scale: d.zoom }));
+    }
+  }
+
   // What a document's sandbox says: new values for its boxes (and the totals they drive), or a request to the app.
-  let lastUpdate = 0;
   function fromSandbox(d, detail) {
     lastUpdate = performance.now();
     if (!detail) return;
@@ -161,7 +210,7 @@
     if (!live(d)) return false;
     await finish();
     if (!(await api.askConfirm(CLEAR_Q, 'Clear'))) return false;
-    const before = root.SastraForms.values?.(d) ?? null;
+    const before = values(d);
     resetAll(d);
     api.onEdited(d); api.onStep(d, before);
     return true;
@@ -188,7 +237,7 @@
       e.preventDefault(); e.stopPropagation();
       await finish();
       if (!(await api.askConfirm(CLEAR_Q, 'Clear'))) return;
-      const before = root.SastraForms.values?.(d) ?? null;
+      const before = values(d);
       a._pass = true; try { a.click(); } finally { a._pass = false; }
       api.onEdited(d); api.onStep(d, before);
     }, true);
@@ -197,6 +246,10 @@
   // Typing, ticking, choosing: the file has changes. Keys after pdf.js's own: Enter finishes a one-line box, Tab
   // and Shift+Tab go on to the next page's boxes, as in Acrobat.
   function watch(d, div) {
+    // Each finished box (left, ticked, picked) is one undo step with the totals it changed.
+    div.addEventListener('focusin', () => { d.form.before = values(d); });
+    div.addEventListener('focusout', e => { if (inBox(e.target)) commitPoint(d); });
+    div.addEventListener('change', e => { if (/^(checkbox|radio)$/.test(e.target.type) || e.target.tagName === 'SELECT') commitPoint(d); });
     const edited = () => {
       if (!d.form.signedWarned && root.SastraMarks?.isSigned(d.bytes)) { d.form.signedWarned = true; api.toast(SIGNED); }
       api.onEdited(d);
@@ -235,14 +288,25 @@
   // number style, the totals it drives) when the focus goes somewhere: a bare blur() leaves it half done.
   const leave = () => document.getElementById('viewer').focus({ preventScroll: true });
   async function finish() {
-    const el = document.activeElement;
-    if (!inBox(el)) return;
+    if (!inBox(document.activeElement)) return;
     leave();
+    await settle();
+  }
+  // The scripts answer at once, but a timer of theirs may follow: wait until they've been quiet for 30 ms (300 at most).
+  function settle() {
     const t0 = performance.now();
-    await new Promise(res => (function tick() {
+    return new Promise(res => (function tick() {
       const now = performance.now();
       if (now - t0 > 300 || now - Math.max(t0, lastUpdate) > 30) res(); else setTimeout(tick, 10);
     })());
+  }
+  // Called right after pdf.js has finished the box: its blur/change handlers and the scripts they start (number style,
+  // totals) run synchronously, so the values are complete here. Recording now keeps steps in order however fast the
+  // next key comes.
+  function commitPoint(d) {
+    const now = values(d), before = d.form.before ?? null;
+    if ((now?.key ?? '') !== (before?.key ?? '')) api.onStep(d, before);
+    d.form.before = now;
   }
   function drop(el) { el.querySelector(':scope > .annotationLayer')?.remove(); }
 
@@ -257,5 +321,5 @@
     d.form.script?.destroy?.(); d.form.script = null;
   }
 
-  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close, sync, setHighlight, clear };
+  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close, sync, setHighlight, clear, values, setValues };
 })(typeof window !== 'undefined' ? window : globalThis);

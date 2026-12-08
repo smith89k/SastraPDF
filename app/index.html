@@ -1196,12 +1196,12 @@ async function closeDoc(id){
   else { renderTabs(); updateUI(); }
 }
 async function commit(d, bytes, { sel=[], current, msg }={}){
-  const was = { bytes:d.bytes, marks:d.marks, history:[...d.history], future:d.future, dirty:d.dirty };
+  const was = { bytes:d.bytes, marks:d.marks, history:[...d.history], future:d.future, dirty:d.dirty }, wasValues = SastraForms.values(d);
   pushHistory(d);
   d.future = []; d.bytes = bytes; d.marks = []; d.dirty = true;   // bytes came through marksIn: loadPdf takes the marks back out
   try { await reload(d, sel, current); }
   catch(e){   // a result that won't open must never reach Save, which would overwrite the file with it
-    console.error(e); Object.assign(d, was); await reload(d);
+    console.error(e); Object.assign(d, was); await reload(d); await SastraForms.setValues(d, wasValues);
     throw new Error("the result couldn't be opened, so your file wasn't changed");
   }
   if (msg) toast(msg);
@@ -1215,7 +1215,8 @@ async function refuseProtected(...docs){
   return false;
 }
 // One undo step = the file and its marks. A change to marks alone shares the same bytes, so it costs no copy of the file.
-function pushHistory(d){ d.history.push({ bytes:d.bytes, marks:d.marks }); if (d.history.length > 40) d.history.shift(); }
+// Form values typed on top of the bytes go with it (app/forms.js): one list in time order for pages, marks and boxes.
+function pushHistory(d, values = SastraForms.values(d)){ d.history.push({ bytes:d.bytes, marks:d.marks, values }); if (d.history.length > 40) d.history.shift(); }
 function changeMarks(d, next){
   const old = d.marks;
   pushHistory(d); d.future = []; d.marks = next; d.dirty = true;
@@ -1256,16 +1257,18 @@ async function reload(d, sel=[], current){
 }
 async function stepHistory(d, from, to, label, said){
   if (state.busy) { toast('Please wait for the current task to finish'); return; }
-  if (from.at(-1).bytes === d.bytes) {   // only marks changed: nothing to reopen
+  await SastraForms.finish();   // a box being typed in becomes its own step first
+  if (!from.length) return;
+  if (from.at(-1).bytes === d.bytes) {   // only marks or form values changed: nothing to reopen
     const e = from.pop(), old = d.marks;
-    to.push({ bytes:d.bytes, marks:old }); d.marks = e.marks; d.dirty = true;
-    draw.sync(d); redrawMarkThumbs(d, old, e.marks); renderTabs(); updateUI(); toast(said);
+    to.push({ bytes:d.bytes, marks:old, values:SastraForms.values(d) }); d.marks = e.marks; d.dirty = true;
+    draw.sync(d); redrawMarkThumbs(d, old, e.marks); await SastraForms.setValues(d, e.values); renderTabs(); updateUI(); toast(said);
     return;
   }
   await busy(label, async () => {
     const e = from.pop();
-    to.push({ bytes:d.bytes, marks:d.marks }); d.bytes = e.bytes; d.marks = e.marks; d.dirty = true;
-    await reload(d); toast(said);
+    to.push({ bytes:d.bytes, marks:d.marks, values:SastraForms.values(d) }); d.bytes = e.bytes; d.marks = e.marks; d.dirty = true;
+    await reload(d); await SastraForms.setValues(d, e.values); toast(said);
   });
 }
 async function undo(){ const d=active(); if (d?.history.length) await stepHistory(d, d.history, d.future, 'Undoing…', 'Undone'); }
@@ -1563,7 +1566,8 @@ const crop = SastraCrop.init({ active:() => active(), viewer, pages:pagesEl, bus
 // Form boxes (app/forms.js): typing marks the file as changed.
 SastraForms.init({
   active:() => active(), pdfjs:() => pdfjsLib, askConfirm:(...a) => askConfirm(...a), askChoice:(...a) => askChoice(...a), toast:(m, bad) => toast(m, bad),
-  printCmd:() => printCmd(), goTo:i => goTo(i), onEdited:d => { if (!d.dirty) { d.dirty = true; renderTabs(); updateUI(); } }, onStep:() => {}
+  printCmd:() => printCmd(), goTo:i => goTo(i), onEdited:d => { if (!d.dirty) { d.dirty = true; renderTabs(); updateUI(); } },
+  onStep:(d, before) => { pushHistory(d, before); d.future = []; d.dirty = true; renderTabs(); updateUI(); }
 });
 SastraForms.toolChanged(state.tool);
 // Sets each page's visible part; nothing is deleted, so it undoes, and zero margins bring the page back even after saving.
