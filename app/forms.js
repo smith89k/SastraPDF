@@ -6,11 +6,23 @@
   'use strict';
   const WIDGET = 20;   // pdf.js AnnotationType.WIDGET
   const FILLABLE = new Set(['text', 'checkbox', 'radiobutton', 'combobox', 'listbox', 'button']);
+  const TEXT = 'This file has form fields you can fill in.';
+  const XFA = "This form needs Adobe's dynamic forms (XFA), which Sastra PDF can't fill.";
+  const NOFILL = "This file is protected: its form can't be filled in.";
+  const SIGNED = "This file is signed. Filling it in keeps the signature, but the new values aren't part of what was signed.";
+  const CLEAR_Q = 'Clear every field in this form?';
+  const HIGHLIGHT = 'sastra-form-highlight';
   let api = null;
   const lib = () => api.pdfjs();
   const pagesEl = () => document.getElementById('pages');
 
-  function init(a) { api = a; }
+  function init(a) {
+    api = a;
+    const $ = id => document.getElementById(id);
+    $('fbHighlight').onclick = () => setHighlight(document.documentElement.classList.contains('forms-plain'));
+    $('fbClear').onclick = () => { const d = api.active(); if (d) clear(d); };
+    $('fbClose').onclick = () => { const d = api.active(); if (d?.form) { d.form.barClosed = true; sync(d); } };
+  }
 
   // After every load (a new pdf.js copy): what kind of form this is. getFieldObjects() answers null at once for a file
   // with no fields, so plain files pay nothing.
@@ -27,6 +39,11 @@
     form.ids = new Set([...objects.values()].flat().map(f => f.id));
     let meta = null;
     try { meta = await d.pdf.getMetadata(); form.xfa = !!meta.info?.IsXFAPresent; } catch {}
+    // A protected file: filling in only when its owner allows it (Acrobat's rule). No limits = null.
+    try {
+      const perms = await d.pdf.getPermissions(), F = lib().PermissionFlag;
+      form.canFill = !perms || perms.includes(F.FILL_INTERACTIVE_FORMS) || perms.includes(F.MODIFY_ANNOTATIONS);
+    } catch {}
     if (live(d)) await startScripts(d, meta);
     return form;
   }
@@ -113,6 +130,7 @@
     try {
       const annotations = (await page.getAnnotations({ intent: 'display' })).filter(a => a.annotationType === WIDGET);
       if (!div.isConnected || d.pdf !== div._pdf) return;
+      holdReset(d, div, new Set(annotations.filter(a => a.resetForm).map(a => a.id)));
       const viewport = vp || page.getViewport({ scale: 1 });
       const L = new (lib().AnnotationLayer)({ div, page, viewport, accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null, linkService: linkService(d), annotationStorage: d.pdf.annotationStorage });
       await L.render({
@@ -121,10 +139,68 @@
       });
     } catch (e) { console.warn(e); }
   }
+  // The bar over the page (per document): what kind of form it is, Highlight fields, Clear form, ×.
+  function sync(d) {
+    const bar = document.getElementById('formBar'); if (!bar) return;
+    const show = has(d) && !d.form.barClosed;
+    bar.hidden = !show;
+    if (!show) return;
+    const fill = live(d);
+    bar.querySelector('.fb-text').textContent = d.form.xfa ? XFA : !d.form.canFill ? NOFILL : TEXT;
+    document.getElementById('fbHighlight').hidden = document.getElementById('fbClear').hidden = !fill;
+    document.getElementById('fbHighlight').setAttribute('aria-pressed', String(!document.documentElement.classList.contains('forms-plain')));
+  }
+  function setHighlight(on) {
+    document.documentElement.classList.toggle('forms-plain', !on);
+    try { on ? localStorage.removeItem(HIGHLIGHT) : localStorage.setItem(HIGHLIGHT, '0'); } catch {}
+    sync(api.active());
+  }
+
+  // Clear form (and the form's own Reset button): asked first, as Acrobat does; one undo step.
+  async function clear(d) {
+    if (!live(d)) return false;
+    await finish();
+    if (!(await api.askConfirm(CLEAR_Q, 'Clear'))) return false;
+    const before = root.SastraForms.values?.(d) ?? null;
+    resetAll(d);
+    api.onEdited(d); api.onStep(d, before);
+    return true;
+  }
+  // Every field back to the value the file gives it (pdf.js's own ResetForm, for all fields), and the scripts told.
+  function resetAll(d) {
+    const storage = d.pdf.annotationStorage, ids = [];
+    for (const list of d.form.objects.values()) for (const f of list) {
+      let value;
+      if (f.type === 'text' || f.type === 'combobox' || f.type === 'listbox') value = f.defaultValue || '';
+      else if (f.type === 'checkbox' || f.type === 'radiobutton') value = f.defaultValue === f.exportValues;
+      else continue;
+      storage.setValue(f.id, { value, formattedValue: null }); ids.push(f.id);
+      const el = api.active() === d ? document.querySelector(`#pages [data-element-id="${f.id}"]`) : null;
+      el?.dispatchEvent(new Event('resetform'));
+    }
+    d.form.script?.dispatch({ id: 'app', ids, name: 'ResetForm' });
+  }
+  // The form's own Reset button asks the same question first (the click is held, then let through).
+  function holdReset(d, div, resetIds) {
+    div.addEventListener('click', async e => {
+      const a = e.target.closest?.('a'), sec = a?.closest('section');
+      if (!a || a._pass || !sec || !resetIds.has(sec.dataset.annotationId)) return;
+      e.preventDefault(); e.stopPropagation();
+      await finish();
+      if (!(await api.askConfirm(CLEAR_Q, 'Clear'))) return;
+      const before = root.SastraForms.values?.(d) ?? null;
+      a._pass = true; try { a.click(); } finally { a._pass = false; }
+      api.onEdited(d); api.onStep(d, before);
+    }, true);
+  }
+
   // Typing, ticking, choosing: the file has changes. Keys after pdf.js's own: Enter finishes a one-line box, Tab
   // and Shift+Tab go on to the next page's boxes, as in Acrobat.
   function watch(d, div) {
-    const edited = () => api.onEdited(d);
+    const edited = () => {
+      if (!d.form.signedWarned && root.SastraMarks?.isSigned(d.bytes)) { d.form.signedWarned = true; api.toast(SIGNED); }
+      api.onEdited(d);
+    };
     div.addEventListener('input', edited);
     div.addEventListener('change', edited);
     div.addEventListener('keydown', e => {
@@ -181,5 +257,5 @@
     d.form.script?.destroy?.(); d.form.script = null;
   }
 
-  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close };
+  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close, sync, setHighlight, clear };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<script>/* saved theme and Pages panel width before first paint, so nothing flashes or jumps */try{const t=localStorage.getItem('sastra-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;const w=+localStorage.getItem('sastra-pages-w');if(w>=140&&w<=400)document.documentElement.style.setProperty('--pages-w',w+'px')}catch{}</script>
+<script>/* saved theme and Pages panel width before first paint, so nothing flashes or jumps */try{const t=localStorage.getItem('sastra-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;const w=+localStorage.getItem('sastra-pages-w');if(w>=140&&w<=400)document.documentElement.style.setProperty('--pages-w',w+'px');if(localStorage.getItem('sastra-form-highlight')==='0')document.documentElement.classList.add('forms-plain')}catch{}</script>
 <style>[hidden]{display:none!important}body{margin:0}</style>
 </head>
 <body>
@@ -186,6 +186,20 @@ body.pages-resizing,body.pages-resizing *{cursor:col-resize!important}
 .thumb.ghost .tbox{background:var(--panel);box-shadow:0 0 0 1px var(--line);border-radius:7px}   /* blank cards, like the Tools panel's buttons */
 
 .viewer{flex:1;min-width:0;overflow:auto;background:var(--canvas);position:relative;outline:none}
+.viewcol{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.viewcol>.viewer{min-height:0}
+/* the form bar (app/forms.js), as Acrobat's: what the file is, Highlight fields, Clear form */
+.form-bar{flex:none;display:flex;align-items:center;gap:8px;height:38px;padding:0 6px 0 14px;background:var(--chrome);border-bottom:1px solid var(--line);font-size:12.5px;color:var(--fg)}
+.form-bar[hidden]{display:none}
+.form-bar .fb-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.form-bar .fb-btn{height:27px;padding:0 11px;border:1px solid var(--line-strong);border-radius:6px;background:var(--panel);color:var(--fg);font:inherit;cursor:pointer;white-space:nowrap}
+.form-bar .fb-btn:hover{border-color:var(--fg)}
+.form-bar .fb-btn[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--fg)}
+.form-bar .fb-btn[hidden]{display:none}
+.form-bar .fb-x{display:grid;place-items:center;width:27px;height:27px;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer}
+.form-bar .fb-x:hover{background:var(--line);color:var(--fg)}
+.form-bar .fb-x .i{width:15px;height:15px}
+#app.focus .form-bar{display:none}
 .viewer.hand{cursor:grab}
 .viewer.hand.grabbing{cursor:grabbing;user-select:none}
 #pages{position:relative;display:flex;flex-direction:column;align-items:center;gap:18px;padding:24px;min-width:max-content}
@@ -572,6 +586,13 @@ select.big option{padding:8px 10px}
   <div class="workspace" id="ws">
     <aside class="thumbs" id="thumbs" aria-label="Pages"></aside>
     <div class="pages-resizer" id="pagesResizer" role="separator" aria-orientation="vertical" aria-label="Resize the Pages panel" title="Drag to resize · double-click for the normal width"></div>
+    <div class="viewcol">
+    <div class="form-bar" id="formBar" role="region" aria-label="Form" hidden>
+      <span class="fb-text"></span>
+      <button class="fb-btn" id="fbHighlight" aria-pressed="true" title="Show every box in light blue, as Acrobat does">Highlight fields</button>
+      <button class="fb-btn" id="fbClear" title="Empty every box in this form">Clear form</button>
+      <button class="fb-x" id="fbClose" title="Hide this bar"><svg class="i" data-i="close"></svg></button>
+    </div>
     <main class="viewer" id="viewer" tabindex="0">
       <div id="pages"></div>
       <div class="empty" id="empty" hidden>
@@ -583,6 +604,7 @@ select.big option{padding:8px 10px}
         </div>
       </div>
     </main>
+    </div>
     <aside class="tools" id="tools" aria-label="Organize tools">
       <section class="tsec" data-sec="organize">
         <h3><button class="tsec-head" aria-expanded="true"><svg class="i" data-i="pages"></svg><span>Organize pages</span><svg class="i chev" data-i="up"></svg></button></h3>
@@ -1983,6 +2005,7 @@ function updateZoomUI(){
 }
 function updateUI(){
   const d = active(), has = !!d, b = state.busy;
+  SastraForms.sync(d);
   app.classList.toggle('hasdoc', has);   // the page area's drop box mentions the Pages panel
   // No PDF: every control in the toolbar and Tools panel (and Maximize) is disabled. Only the ones
   // switched off here are marked, so exactly those come back; the lines below set the rest.
