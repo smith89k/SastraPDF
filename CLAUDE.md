@@ -233,16 +233,22 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   The same rule covers form values (see "Forms"): `marksIn` starts from `SastraForms.formsIn(d)`, and `needsOut(d)` is true for marks OR changed form values.
 - Forms (since 2026-12-08, the user: "can type in form", "print it and save the file too", "do the form feature like acrobate";
   spec/plan docs/superpowers/*/2026-12-08-fill-forms*; the user's own example is a Khmer tax form, never committed — the repo is public).
-  `SastraForms.prepare(d)` in `loadPdf`: `d.form` (fields from `getFieldObjects`, can it be filled — XFA-only, no-fill
-  permissions and protected-without-fill render as plain pages, the bar says why). Each drawn page gets pdf.js's own
+  `SastraForms.prepare(d)` in `loadPdf`: `d.form` (fields from `getFieldObjects`, can it be filled — XFA-only forms (no AcroForm
+  boxes), no-fill permissions and protected-without-fill render as plain pages, the bar says why; hybrid XFA forms fill
+  like any other, and pdf.js's save writes their XFA data too). Each drawn page gets pdf.js's own
   `AnnotationLayer` (widgets only, `renderForms`) after the canvas; `#pages` carries `--scale-factor`; values live in
   pdf.js's `annotationStorage`, so thumbnails (ENABLE_STORAGE) show them (Khmer stays blank there until saved: pdf.js
   draws them with the form's own font) and Present draws from `outPdf`. The layer is `isolation:isolate`:
   pdf.js numbers each box one higher (the tax form's 280 boxes reach 560) and otherwise rose above `.modal-bg` (60).
+  Tick boxes and radios: pdf.js draws their looks on small canvases of their own only when `page.render` and the layer
+  share an `annotationCanvasMap` (`canvasMap(d, el)`, one per page element); without it nothing changed on screen when
+  ticked. A redraw (zoom) moves the new canvases in with `AnnotationLayer.update`; a rebuild with no redraw (undo)
+  hands the old ones back first (`keepCanvases`) — pdf.js uses them up.
   A form's own scripts (AFNumber, totals, alerts, Reset) run in pdf.js's QuickJS sandbox (`form-script.js`): its window
   stand-in is replaced per document, so updates, alerts (app's own box, never a Windows one) and timers go to that file.
   A bare blur doesn't make pdf.js format or total (it wants a relatedTarget), so finishing a box focuses `#viewer`
-  (`leave`, Enter, `finish()` before save/print/undo/page edits). Keys: Tab / Shift+Tab across pages (wraps, draws the
+  (`leave`, Enter, `finish()` before save/print/undo/page edits and in `activate`, so Ctrl+Tab can't take a box away
+  unfinished; `trimPages` never frees the page being typed in). Keys: Tab / Shift+Tab across pages (wraps, draws the
   next page first), Enter finishes a one-line box, Ctrl+S/P/O/W still work in a box. Undo: each finished box is one
   step (`commitPoint` is synchronous — async lost steps when typing fast); a step is `{ bytes, marks, values }` and
   `setValues` rebuilds the storage, the sandbox and the layers. Form bar `#formBar` (as Acrobat's): Highlight fields
@@ -253,9 +259,13 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   Noto Sans Khmer) and `printToPDF`s it (pages under ~72 pt are refused: "content area is empty", so at least 72 × 72);
   the page's drawing is written INSIDE the look's `/Tx BMC … EMC` (Acrobat throws away a look whose text part calls
   `Do` and draws the box again with the form's font — blank for Khmer; seen 2026-12-08), `/SastraLook` = a hash of the
-  style, NeedAppearances dropped when every box got one. Skipped for encrypted or signed files. Signed forms warn once
+  style. A form that came with `/NeedAppearances true` gets no look from pdf.js for ANY box it changed, so text boxes
+  with a value and no look are drawn too (Latin as well); the flag is dropped only when every box holding something has
+  a look (empty boxes with none are normal — 194 on the tax form — and keeping the flag makes Acrobat draw every box
+  again, Khmer blank). A drawing or a file pdf-lib can't read never stops a save: that box (or the file) stays as pdf.js
+  wrote it. Skipped for encrypted or signed files. Signed forms warn once
   when typed in. Real Acrobat (COM `AFormAut.App`) read the saved tax form's values back, and shows them, Khmer too.
-  Not done: Fill & Sign (text anywhere, signatures), XFA forms, form editing. Tests: t\\forms-test.js (groups 1–9),
+  Not done: Fill & Sign (text anywhere, signatures), XFA-only forms, form editing. Tests: t\\forms-test.js (groups 1–10),
   t\\unit\\form-look.test.js, t\\make-forms.js makes the forms.
 - Crop (since 2026-11-05, the user: "add crop function like acrobat"; "go" = Acrobat's way, no written spec): `#oCrop` in Organize pages, the right-click menu, ☰ Edit. Tool `crop`: drag a box (`.crop-box`, stored as fractions of the page, so zoom just works), move or resize it; double-click it or Enter opens `.crop-panel`; double-click elsewhere or Type margins… opens it with the page's current margins. The double-click is found with `elementFromPoint`: pointer capture retargets it to the viewer. A crop only sets `/CropBox` (`SastraCrop.cropPages`, then `commit`), so it undoes, and zero margins bring the page back even after saving. Margins are as shown on screen (`marginsOf`/`boxFrom` handle /Rotate) from the /MediaBox, and every chosen page gets the same ones from its own edges; at least 14 pt must be left. The preview and Remove white margins (`inkBounds`, this page's only, then the same margins for all chosen, as Acrobat) draw the WHOLE page: a `PageViewport` with viewBox = the media box, built with `page.getViewport().constructor`, since `getViewport` itself only knows the cropped part. Same margins again = no undo step. Protected files refuse (`refuseProtected`); a signed file gets a warning in the toast. No Change Page Size, Trim/Art/Bleed boxes or Constrain Proportions. Held near the view's edge a drag scrolls the page (`autoScroll`), since most pages are taller than the window. Margins ignore /UserUnit (very large-format pages show the wrong mm). No cropping while Maximized. Real Acrobat (`AcroExch.PDPage.GetSize`) read the sizes of a straight, a turned, a not-at-0,0 and an uncropped page as expected. Tests: t\\crop-test.js, t\\unit\\crop.test.js.
 - Maximized + zoomed in (since 2026-11-05): `setFlow` puts `#app.flow` on when the page no longer fits (`d.fit !== 'page'`, zoom past page fit): every page shows, so the hand tool and the wheel move across them; `viewAnchor` keeps the page in view when that changes; arrows jump a page; Ctrl+0 is the one-page view again.
@@ -798,10 +808,12 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
 - **Protected PDFs fixed and Crop (2026-11-05, on main, not pushed)**: protected-test 68, protected-menu-test 10, crop-test 124 (once 3 checks of the first drag failed in a full run, and 4 repeats passed; a real mouse over the test window is the likely cause, not proven), unit 79, scroll-test 18, store-panel-test 114, review 16, marks-out 27, draw 50, two 41, flow 23.
 - **Hand tool across pages, two-page view, marks (2026-11-05, on main)**: tests in the same scratchpad `t\`: flow-test 23, two-test 41, draw-test 50, marks-out-test 27, unit/marks 20. The user's own look in Acrobat at a full edit is still to come.
 - **Filling in forms (2026-12-08, on main, not pushed)**: see "Forms". Tests in this session's scratchpad `t\`
-  (…\031292443877\scratchpad\t): forms-test 53 (groups 1–9), unit/form-look 8. On the user's tax form (from source):
+  (…\031292443877\scratchpad\t): forms-test 59 (groups 1–10), unit/form-look 13. On the user's tax form (from source):
   dates, tax number, Khmer tax branch, three amounts → total "1,300,000 R" in the row and at the bottom, a tick, Reset asks,
   Save As and Print (printToPDF) all right; Acrobat shows the saved copy the same. Found there and fixed: the form layer
-  above the app's question box, and Acrobat redrawing the Khmer look blank. Not run: the older suites (gone from this PC).
+  above the app's question box, and Acrobat redrawing the Khmer look blank. The final review found and these were fixed:
+  ticks not showing on screen, a box left by Ctrl+Tab or a freed page not finished, NeedAppearances forms losing looks,
+  hybrid XFA forms refused, a save stopped by a drawing pdf-lib can't read. Not run: the older suites (gone from this PC).
   At release: What's new entry (filling in forms) and the Store's "What's new in this version".
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
