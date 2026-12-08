@@ -45,6 +45,14 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
     app/draw.js        `window.SastraDraw`: the Draw section of the Tools panel, drawing and changing marks over the page. See "Marks".
     app/crop.js        `window.SastraCrop`: Crop pages, the box on the page and the window; the geometry has no DOM (node --test works). See "Crop".
     app/update-panel.js  `window.SastraUpdatePanel`: the Store copy's update badge and panel. See "Store update panel".
+    app/forms.js       `window.SastraForms`: filling in PDF forms — pdf.js's AnnotationLayer (widgets only) per page, the form bar,
+                       keys (Tab across pages, Enter), undo steps, Reset/Clear, values into the file (`formsIn`). See "Forms".
+    app/forms.css      pdf.js 6.4.299's own widget layout rules + Acrobat's look (light blue boxes, required = red outline)
+    app/form-script.js `window.SastraFormScript`: a form's own JavaScript (number style, totals, alerts) in pdf.js's QuickJS
+                       sandbox (vendor/pdf.sandbox.min.mjs, WebAssembly), one per document, its messages in the app's boxes
+    app/form-look.js   `window.SastraFormLook`, no DOM (node --test works): when pdf.js can't draw a box's text (Khmer in a
+                       WinAnsi font) it puts Sastra's own look in the saved file, from the page main.js 'text-pdf' prints
+    app/textbox.html|.js  The hidden page main.js prints a form box's text from (Noto Sans Khmer, the box's size and style)
     app/notes.js       `window.SastraNotes`: What's new — every version's notes (newest first, kinds new / improved / fixed /
                        removed, text only) + `noteFor` / `earlierNotes` / `shouldShow`. Written by hand at release time
     app/task.html|.js  The small "task window" for Explorer-menu Split / Images / Reduce file size jobs. See "Explorer menu".
@@ -222,6 +230,33 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   a key in each appearance stream's dictionary (stream dictionaries are never compressed), so a file with no marks pays nothing and is untouched. In the PDF: highlight and pen `/Ink`, rectangle
   `/Square`, circle `/Circle`, line and arrow `/Line`, each with `/AP` (BBox = Rect), `/F 4` (prints) and tag `/SastraKind`, no `/P`; highlight's appearance multiplies. The standard keys are the truth when reading back (Acrobat may have changed them);
   other apps' annotations stay as they are. Protected PDFs refuse the tools (also when a tool left on reaches one by a tab switch; `put` throws as a backstop); a signed PDF warns once. Both are never taken apart on open, so their bytes stay as they are and existing marks stay part of the page. While `state.busy` no mark can change (a running job holds the marks as they were), and keys are swallowed during a stroke except Esc. `take` gives a repeated `/NM` a new id (a copied page). `put` must not use `addAnnot`: it wraps the page's content in another q/Q on every save. No drawing while Maximized. Real Acrobat (its COM interface, `AcroExch.PDDoc`) read a file with every kind: Ink, Ink, Square, Circle, Line, Line, all valid.
+  The same rule covers form values (see "Forms"): `marksIn` starts from `SastraForms.formsIn(d)`, and `needsOut(d)` is true for marks OR changed form values.
+- Forms (since 2026-12-08, the user: "can type in form", "print it and save the file too", "do the form feature like acrobate";
+  spec/plan docs/superpowers/*/2026-12-08-fill-forms*; the user's own example is a Khmer tax form, never committed — the repo is public).
+  `SastraForms.prepare(d)` in `loadPdf`: `d.form` (fields from `getFieldObjects`, can it be filled — XFA-only, no-fill
+  permissions and protected-without-fill render as plain pages, the bar says why). Each drawn page gets pdf.js's own
+  `AnnotationLayer` (widgets only, `renderForms`) after the canvas; `#pages` carries `--scale-factor`; values live in
+  pdf.js's `annotationStorage`, so thumbnails (ENABLE_STORAGE) show them (Khmer stays blank there until saved: pdf.js
+  draws them with the form's own font) and Present draws from `outPdf`. The layer is `isolation:isolate`:
+  pdf.js numbers each box one higher (the tax form's 280 boxes reach 560) and otherwise rose above `.modal-bg` (60).
+  A form's own scripts (AFNumber, totals, alerts, Reset) run in pdf.js's QuickJS sandbox (`form-script.js`): its window
+  stand-in is replaced per document, so updates, alerts (app's own box, never a Windows one) and timers go to that file.
+  A bare blur doesn't make pdf.js format or total (it wants a relatedTarget), so finishing a box focuses `#viewer`
+  (`leave`, Enter, `finish()` before save/print/undo/page edits). Keys: Tab / Shift+Tab across pages (wraps, draws the
+  next page first), Enter finishes a one-line box, Ctrl+S/P/O/W still work in a box. Undo: each finished box is one
+  step (`commitPoint` is synchronous — async lost steps when typing fast); a step is `{ bytes, marks, values }` and
+  `setValues` rebuilds the storage, the sandbox and the layers. Form bar `#formBar` (as Acrobat's): Highlight fields
+  (localStorage `sastra-form-highlight`, `html.forms-plain` when off), Clear form; the form's own Reset button and Clear
+  both ask first. Into the file: `formsIn(d)` = `d.pdf.saveDocument()` (an incremental update), cached per values key;
+  then `SastraFormLook.fix`: pdf.js writes no look for text its font can't encode (Khmer in Helvetica/Times) and sets
+  `/NeedAppearances true`, so for those boxes main.js 'text-pdf' sets the text in a hidden window (app/textbox.html,
+  Noto Sans Khmer) and `printToPDF`s it (pages under ~72 pt are refused: "content area is empty", so at least 72 × 72);
+  the page's drawing is written INSIDE the look's `/Tx BMC … EMC` (Acrobat throws away a look whose text part calls
+  `Do` and draws the box again with the form's font — blank for Khmer; seen 2026-12-08), `/SastraLook` = a hash of the
+  style, NeedAppearances dropped when every box got one. Skipped for encrypted or signed files. Signed forms warn once
+  when typed in. Real Acrobat (COM `AFormAut.App`) read the saved tax form's values back, and shows them, Khmer too.
+  Not done: Fill & Sign (text anywhere, signatures), XFA forms, form editing. Tests: t\\forms-test.js (groups 1–9),
+  t\\unit\\form-look.test.js, t\\make-forms.js makes the forms.
 - Crop (since 2026-11-05, the user: "add crop function like acrobat"; "go" = Acrobat's way, no written spec): `#oCrop` in Organize pages, the right-click menu, ☰ Edit. Tool `crop`: drag a box (`.crop-box`, stored as fractions of the page, so zoom just works), move or resize it; double-click it or Enter opens `.crop-panel`; double-click elsewhere or Type margins… opens it with the page's current margins. The double-click is found with `elementFromPoint`: pointer capture retargets it to the viewer. A crop only sets `/CropBox` (`SastraCrop.cropPages`, then `commit`), so it undoes, and zero margins bring the page back even after saving. Margins are as shown on screen (`marginsOf`/`boxFrom` handle /Rotate) from the /MediaBox, and every chosen page gets the same ones from its own edges; at least 14 pt must be left. The preview and Remove white margins (`inkBounds`, this page's only, then the same margins for all chosen, as Acrobat) draw the WHOLE page: a `PageViewport` with viewBox = the media box, built with `page.getViewport().constructor`, since `getViewport` itself only knows the cropped part. Same margins again = no undo step. Protected files refuse (`refuseProtected`); a signed file gets a warning in the toast. No Change Page Size, Trim/Art/Bleed boxes or Constrain Proportions. Held near the view's edge a drag scrolls the page (`autoScroll`), since most pages are taller than the window. Margins ignore /UserUnit (very large-format pages show the wrong mm). No cropping while Maximized. Real Acrobat (`AcroExch.PDPage.GetSize`) read the sizes of a straight, a turned, a not-at-0,0 and an uncropped page as expected. Tests: t\\crop-test.js, t\\unit\\crop.test.js.
 - Maximized + zoomed in (since 2026-11-05): `setFlow` puts `#app.flow` on when the page no longer fits (`d.fit !== 'page'`, zoom past page fit): every page shows, so the hand tool and the wheel move across them; `viewAnchor` keeps the page in view when that changes; arrows jump a page; Ctrl+0 is the one-page view again.
 - Two-page view (since 2026-11-05, the user: always 1-2, 3-4): `two` (localStorage `sastra-two-page`), `#pages.two` grid, `.page.pair` = the current page's partner `partner(d, i)`, `stepPage` moves a pair, `fitZoom` fits a pair. Present stays one page. `#bTwo` goes with Fit width / Fit page as the row narrows.
@@ -416,7 +451,7 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   Credits list every open-source part that ships, with its version: pdf.js, pdf-lib, pako,
   Electron, electron-updater, IBM Plex, Noto Sans Khmer (fonts: no version; files packaged by Fontsource), plus
   a note for the parts bundled inside them (electron-updater's 15 helpers with their licences — MIT, ISC, Python-2.0,
-  Blue Oak; pdf.js's OpenJPEG, PDFium JBIG2 + Foxit fonts, qcms,
+  Blue Oak; pdf.js's OpenJPEG, PDFium JBIG2 + Foxit fonts, qcms, QuickJS (forms' own scripts),
   Adobe CMaps, Liberation Sans; pdf-lib's UPNG and tslib; Electron's Chromium/Node.js/FFmpeg
   with LICENSES.chromium.html in the app folder; the installer's electron-builder and NSIS). Rows
   are [name, version, by, licence, link]; `scripts/check-credits.js` (postinstall) warns when a
@@ -762,6 +797,12 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   At release: What's new entry, new privacy text in Partner Center (docs/store-listing.md).
 - **Protected PDFs fixed and Crop (2026-11-05, on main, not pushed)**: protected-test 68, protected-menu-test 10, crop-test 124 (once 3 checks of the first drag failed in a full run, and 4 repeats passed; a real mouse over the test window is the likely cause, not proven), unit 79, scroll-test 18, store-panel-test 114, review 16, marks-out 27, draw 50, two 41, flow 23.
 - **Hand tool across pages, two-page view, marks (2026-11-05, on main)**: tests in the same scratchpad `t\`: flow-test 23, two-test 41, draw-test 50, marks-out-test 27, unit/marks 20. The user's own look in Acrobat at a full edit is still to come.
+- **Filling in forms (2026-12-08, on main, not pushed)**: see "Forms". Tests in this session's scratchpad `t\`
+  (…\031292443877\scratchpad\t): forms-test 53 (groups 1–9), unit/form-look 8. On the user's tax form (from source):
+  dates, tax number, Khmer tax branch, three amounts → total "1,300,000 R" in the row and at the bottom, a tick, Reset asks,
+  Save As and Print (printToPDF) all right; Acrobat shows the saved copy the same. Found there and fixed: the form layer
+  above the app's question box, and Acrobat redrawing the Khmer look blank. Not run: the older suites (gone from this PC).
+  At release: What's new entry (filling in forms) and the Store's "What's new in this version".
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
