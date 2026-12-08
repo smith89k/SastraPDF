@@ -42,7 +42,8 @@
     try { meta = await d.pdf.getMetadata(); form.xfa = !!meta.info?.IsXFAPresent; } catch {}
     // A protected file: filling in only when its owner allows it (Acrobat's rule). No limits = null.
     try {
-      const perms = await d.pdf.getPermissions(), F = lib().PermissionFlag;
+      const got = await d.pdf.getPermissions(), F = lib().PermissionFlag;
+      const perms = got ? [...got] : null;   // an array or a Set, depending on the pdf.js version
       form.canFill = !perms || perms.includes(F.FILL_INTERACTIVE_FORMS) || perms.includes(F.MODIFY_ANNOTATIONS);
     } catch {}
     form.meta = meta;
@@ -98,6 +99,31 @@
     if (!map || !map.size) return null;
     return { key: hash, map: structuredClone(Object.fromEntries(map)) };
   }
+  const changed = d => live(d) && values(d) !== null;
+  // The pages whose boxes differ between two snapshots (their thumbnails are drawn again).
+  function pagesBetween(d, a, b) {
+    if (!has(d)) return [];
+    const ids = new Set(), A = a?.map || {}, B = b?.map || {};
+    for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) if (JSON.stringify(A[k]) !== JSON.stringify(B[k])) ids.add(k);
+    const pages = new Set();
+    for (const list of d.form.objects.values()) for (const f of list) if (ids.has(f.id) && f.page >= 0) pages.add(f.page);
+    return [...pages];
+  }
+
+  // The file's bytes with the typed values in (pdf.js writes them and draws each box's look, as an update appended to
+  // the file); then Sastra draws what the file's fonts can't show (form-look.js). The same values give the same bytes.
+  async function formsIn(d) {
+    await finish();
+    const v = changed(d) ? values(d) : null;
+    if (!v) return d.bytes;
+    const c = d.formSealed;
+    if (c && c.bytes === d.bytes && c.key === v.key && c.pdf === d.pdf) return c.out;
+    let out = await d.pdf.saveDocument();
+    if (root.SastraFormLook && api.textPdf) out = await root.SastraFormLook.fix(out, api.textPdf);
+    d.formSealed = { bytes: d.bytes, key: v.key, pdf: d.pdf, out };
+    return out;
+  }
+
   // Put a snapshot back: the storage, the scripts' own copy of the values, and the boxes on screen.
   async function setValues(d, snap) {
     if (!has(d) || !d.pdf) return;
@@ -321,5 +347,5 @@
     d.form.script?.destroy?.(); d.form.script = null;
   }
 
-  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close, sync, setHighlight, clear, values, setValues };
+  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close, sync, setHighlight, clear, values, setValues, changed, pagesBetween, formsIn };
 })(typeof window !== 'undefined' ? window : globalThis);

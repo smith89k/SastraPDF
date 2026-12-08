@@ -1222,24 +1222,28 @@ function changeMarks(d, next){
   pushHistory(d); d.future = []; d.marks = next; d.dirty = true;
   redrawMarkThumbs(d, old, next); renderTabs(); updateUI();
 }
-function redrawMarkThumbs(d, a, b){
-  for (const i of new Set([...a, ...b].map(m => m.page))) {
+function redrawMarkThumbs(d, a, b){ redrawThumbs(d, [...a, ...b].map(m => m.page)); }
+function redrawThumbs(d, pages){
+  for (const i of new Set(pages)) {
     d.thumbCanvas[i] = null;
     const box = thumbsEl.querySelector(`.thumb[data-i="${i}"] .tbox`);
     if (box) { box.querySelector('canvas')?.remove(); if (active() === d) drawThumb(d, i, box); }
   }
 }
-// The file's bytes with its marks in, for anything that leaves the working copy.
+// The file's bytes with its marks and filled-in form values in, for anything that leaves the working copy.
+const needsOut = d => d.marks.length > 0 || SastraForms.changed(d);
 async function marksIn(d){
-  if (!d.marks.length) return d.bytes;
-  if (d.sealed?.bytes === d.bytes && d.sealed.marks === d.marks) return d.sealed.out;
-  const out = await SastraMarks.put(d.bytes, d.marks);
-  d.sealed = { bytes:d.bytes, marks:d.marks, out };
+  const base = await SastraForms.formsIn(d);   // the box being typed in is finished first
+  if (!d.marks.length) return base;
+  if (d.sealed?.bytes === base && d.sealed.marks === d.marks) return d.sealed.out;
+  const out = await SastraMarks.put(base, d.marks);
+  d.sealed = { bytes:base, marks:d.marks, out };
   return out;
 }
 // The same as a pdf.js document, for print and exports, which draw from one.
 async function outPdf(d){
-  if (!d.marks.length) return d.pdf;
+  await SastraForms.finish();
+  if (!needsOut(d)) return d.pdf;
   const bytes = await marksIn(d);
   if (d.outPdf?.bytes === bytes) return d.outPdf.pdf;
   if (d.outPdf) SastraOps.closePdf(d.outPdf.pdf);
@@ -1262,7 +1266,8 @@ async function stepHistory(d, from, to, label, said){
   if (from.at(-1).bytes === d.bytes) {   // only marks or form values changed: nothing to reopen
     const e = from.pop(), old = d.marks;
     to.push({ bytes:d.bytes, marks:old, values:SastraForms.values(d) }); d.marks = e.marks; d.dirty = true;
-    draw.sync(d); redrawMarkThumbs(d, old, e.marks); await SastraForms.setValues(d, e.values); renderTabs(); updateUI(); toast(said);
+    const was = SastraForms.values(d);
+    draw.sync(d); await SastraForms.setValues(d, e.values); redrawMarkThumbs(d, old, e.marks); redrawThumbs(d, SastraForms.pagesBetween(d, was, e.values)); renderTabs(); updateUI(); toast(said);
     return;
   }
   await busy(label, async () => {
@@ -1567,7 +1572,8 @@ const crop = SastraCrop.init({ active:() => active(), viewer, pages:pagesEl, bus
 SastraForms.init({
   active:() => active(), pdfjs:() => pdfjsLib, askConfirm:(...a) => askConfirm(...a), askChoice:(...a) => askChoice(...a), toast:(m, bad) => toast(m, bad),
   printCmd:() => printCmd(), goTo:i => goTo(i), onEdited:d => { if (!d.dirty) { d.dirty = true; renderTabs(); updateUI(); } },
-  onStep:(d, before) => { pushHistory(d, before); d.future = []; d.dirty = true; renderTabs(); updateUI(); }
+  onStep:(d, before) => { pushHistory(d, before); d.future = []; d.dirty = true; redrawThumbs(d, SastraForms.pagesBetween(d, before, SastraForms.values(d))); renderTabs(); updateUI(); },
+  textPdf: desk?.textPdf ? o => desk.textPdf(o) : null
 });
 SastraForms.toolChanged(state.tool);
 // Sets each page's visible part; nothing is deleted, so it undoes, and zero margins bring the page back even after saving.
@@ -1939,13 +1945,17 @@ async function exportImages(){
 }
 
 /* ---------- save ---------- */
+// Saved = the same bytes, marks and form values as when the save began.
+const savedState = d => ({ bytes:d.bytes, marks:d.marks, key:SastraForms.values(d)?.key ?? '' });
+const sameState = (d, s) => d.bytes === s.bytes && d.marks === s.marks && (SastraForms.values(d)?.key ?? '') === s.key;
 async function saveActive(){
   const d = active(); if (!d) return;
+  await SastraForms.finish();   // Ctrl+S with the cursor still in a box: that box goes in too
   if (desk && d.path && !d.sample) {
-    // Writing the marks in can take a while on a big file: under busy, so nothing changes meanwhile
-    const bytes = d.bytes, marks = d.marks, out = marks.length ? await busy('Saving…', () => marksIn(d)) : bytes;
+    // Writing the marks and form values in can take a while on a big file: under busy, so nothing changes meanwhile
+    const st = savedState(d), out = needsOut(d) ? await busy('Saving…', () => marksIn(d)) : d.bytes;
     if (!out) return;
-    try { await desk.writeFile(d.path, out.slice().buffer); if (d.bytes === bytes && d.marks === marks) d.dirty = false; renderTabs(); toast('Saved ' + d.name); }
+    try { await desk.writeFile(d.path, out.slice().buffer); if (sameState(d, st)) d.dirty = false; renderTabs(); toast('Saved ' + d.name); }
     catch(e){ toast(`Couldn't save ${d.name}. The file may be open in another program or read-only. Use Save As.`, true); }
     return;
   }
@@ -1953,13 +1963,14 @@ async function saveActive(){
 }
 async function saveAsActive(){
   const d = active(); if (!d) return;
-  const bytes = d.bytes, marks = d.marks, out = marks.length ? await busy('Saving…', () => marksIn(d)) : bytes;
+  await SastraForms.finish();
+  const st = savedState(d), out = needsOut(d) ? await busy('Saving…', () => marksIn(d)) : d.bytes;
   if (!out) return;
   if (desk) {
     try {
       const p = await desk.saveDialog(/\.pdf$/i.test(d.name) ? d.name : d.name + '.pdf', out.slice().buffer, 'save', d.saveDir || null);
       if (!p) return;
-      d.path = p; d.name = p.split(/[\\/]/).pop(); if (d.bytes === bytes && d.marks === marks) d.dirty = false; d.sample = false; renderTabs(); toast('Saved ' + d.name);
+      d.path = p; d.name = p.split(/[\\/]/).pop(); if (sameState(d, st)) d.dirty = false; d.sample = false; renderTabs(); toast('Saved ' + d.name);
     } catch(e){ toast(`Couldn't save ${d.name}: ${e.message}`, true); }
     return;
   }
@@ -2121,8 +2132,9 @@ $('#bFocus').onclick = () => toggleFocus();
 async function printCmd(){
   const d = active(); if (!d || state.busy || $('.modal-bg')) return;
   closeMenu();
+  await SastraForms.finish();
   let doc = d;
-  if (d.marks.length) {   // the print screen draws from a pdf.js document: this one has the marks in it
+  if (needsOut(d)) {   // the print screen draws from a pdf.js document: this one has the marks and form values in it
     const pdf = await busy('Preparing to print…', () => outPdf(d));
     if (!pdf || $('.modal-bg')) return;
     doc = { ...d, pdf };
@@ -2320,6 +2332,7 @@ function showCanvas(i){
   if (!cache.has(i)) cache.set(i, (async () => {
     try {
       const page = await d.pdf.getPage(i + 1), s = d.sizes[i];
+      const src = SastraForms.changed(d) ? await outPdf(d) : d.pdf;   // marks and values in: what Save would write
       const fit = Math.min(el.clientWidth / s.w, el.clientHeight / s.h), dpr = devicePixelRatio || 1, want = fit * dpr;
       const vp = page.getViewport({ scale: Math.min(want, 4800 / s.w, 4800 / s.h) }), oneToOne = vp.scale >= want;
       const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
@@ -2327,8 +2340,8 @@ function showCanvas(i){
       c.style.width = (oneToOne ? c.width / dpr : Math.floor(s.w * fit)) + 'px';
       c.style.height = (oneToOne ? c.height / dpr : Math.floor(s.h * fit)) + 'px';
       const ctx = c.getContext('2d', oneToOne ? { alpha:false } : undefined); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-      await page.render({ canvasContext:ctx, viewport:vp }).promise;
-      SastraMarks.paint(ctx, marksOn(d, i), vp);
+      if (src !== d.pdf) await (await src.getPage(i + 1)).render({ canvasContext:ctx, viewport:vp }).promise;   // filled-in form: as saved
+      else { await page.render({ canvasContext:ctx, viewport:vp }).promise; SastraMarks.paint(ctx, marksOn(d, i), vp); }
       return c;
     } catch { return null; }
   })());
