@@ -41,7 +41,8 @@ fills real forms (tax, office) and wants to do it in Sastra the way Acrobat does
 6. Undo as in Acrobat (see "Undo").
 
 ## Non-goals (this round)
-- Fill & Sign (typing text anywhere on a page that has no fields). Separate feature, later if wanted.
+- Fill & Sign (typing text anywhere on a page that has no fields). Separate feature: the user wants it later
+  ("fill & sign later", 2026-12-08).
 - Making or changing fields (Acrobat's Prepare Form).
 - XFA ("dynamic") forms: show a plain message in the bar — "This form needs Adobe's dynamic forms (XFA), which Sastra
   PDF can't fill." — and treat the file as normal.
