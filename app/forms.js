@@ -71,11 +71,51 @@
       });
     } catch (e) { console.warn(e); }
   }
-  // Typing, ticking, choosing: the file has changes.
+  // Typing, ticking, choosing: the file has changes. Keys after pdf.js's own: Enter finishes a one-line box, Tab
+  // and Shift+Tab go on to the next page's boxes, as in Acrobat.
   function watch(d, div) {
     const edited = () => api.onEdited(d);
     div.addEventListener('input', edited);
     div.addEventListener('change', edited);
+    div.addEventListener('keydown', e => {
+      const t = e.target;
+      if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && t.tagName === 'INPUT' && !/^(checkbox|radio)$/.test(t.type)) { t.blur(); return; }
+      if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) tabOn(d, e);
+    });
+  }
+  const FOCUSABLE = 'input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), a[href]';
+  const boxesOf = div => div ? [...div.querySelectorAll(FOCUSABLE)].filter(el => el.getClientRects().length) : [];
+  // Tab from a page's last box (Shift+Tab: first box) goes to the next (previous) page that has boxes, drawing it first.
+  function tabOn(d, e) {
+    const div = e.target.closest('.annotationLayer'), list = boxesOf(div), back = e.shiftKey;
+    if (!list.length || e.target !== (back ? list[0] : list.at(-1))) return;   // inside the page: the browser's own order
+    const pages = [...new Set([...d.form.objects.values()].flat().map(f => f.page).filter(p => p >= 0))].sort((a, b) => a - b);
+    if (!pages.length) return;
+    const here = +e.target.closest('.page').dataset.i;
+    const next = back ? ([...pages].reverse().find(p => p < here) ?? pages.at(-1)) : (pages.find(p => p > here) ?? pages[0]);
+    e.preventDefault();
+    api.goTo(next);
+    const t0 = Date.now();
+    (function wait() {
+      const l = document.querySelector(`#pages .page[data-i="${next}"] > .annotationLayer`), to = boxesOf(l);
+      if (to.length) { (back ? to.at(-1) : to[0]).focus(); return; }
+      if (Date.now() - t0 < 2000) setTimeout(wait, 30);
+    })();
+  }
+
+  // Before Save, Print, an export or a page edit: the box being typed in is finished as if left, and whatever it
+  // drives (the form's totals) has landed in the values.
+  let lastUpdate = 0;
+  if (typeof window !== 'undefined') window.addEventListener('updatefromsandbox', () => { lastUpdate = performance.now(); }, true);
+  async function finish() {
+    const el = document.activeElement;
+    if (!inBox(el)) return;
+    el.blur();
+    const t0 = performance.now();
+    await new Promise(res => (function tick() {
+      const now = performance.now();
+      if (now - t0 > 300 || now - Math.max(t0, lastUpdate) > 30) res(); else setTimeout(tick, 10);
+    })());
   }
   function drop(el) { el.querySelector(':scope > .annotationLayer')?.remove(); }
 
@@ -90,5 +130,5 @@
     d.form.script?.destroy?.(); d.form.script = null;
   }
 
-  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, close };
+  root.SastraForms = { init, prepare, has, live, renderOpts, layer, drop, toolChanged, inBox, finish, close };
 })(typeof window !== 'undefined' ? window : globalThis);

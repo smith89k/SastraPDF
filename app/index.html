@@ -1540,7 +1540,7 @@ const crop = SastraCrop.init({ active:() => active(), viewer, pages:pagesEl, bus
 // Form boxes (app/forms.js): typing marks the file as changed.
 SastraForms.init({
   active:() => active(), pdfjs:() => pdfjsLib, askConfirm:(...a) => askConfirm(...a), askChoice:(...a) => askChoice(...a), toast:(m, bad) => toast(m, bad),
-  printCmd:() => printCmd(), onEdited:d => { if (!d.dirty) { d.dirty = true; renderTabs(); updateUI(); } }, onStep:() => {}
+  printCmd:() => printCmd(), goTo:i => goTo(i), onEdited:d => { if (!d.dirty) { d.dirty = true; renderTabs(); updateUI(); } }, onStep:() => {}
 });
 SastraForms.toolChanged(state.tool);
 // Sets each page's visible part; nothing is deleted, so it undoes, and zero margins bring the page back even after saving.
@@ -2354,7 +2354,11 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey && !e.altKey && ['Tab','PageDown','PageUp'].includes(e.key) && !$('.modal-bg')) {   // switch tabs, as in a browser
     e.preventDefault(); switchTab(e.key === 'PageUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1); return;
   }
-  if (isInput(e.target) || $('.modal-bg')) return;
+  if (SastraForms.inBox(e.target) && (e.ctrlKey || e.metaKey) && !e.altKey && !$('.modal-bg')) {   // typing in a form box: the file's own commands still work
+    const run = { s: e.shiftKey ? saveAsActive : saveActive, p: printCmd, o: openCmd, w: () => active() && closeDoc(active().id) }[e.key.toLowerCase()];
+    if (run) { e.preventDefault(); run(); return; }
+  }
+  if (isInput(e.target) || SastraForms.inBox(e.target) || $('.modal-bg')) return;
   const mod = e.ctrlKey || e.metaKey, k = e.key;
   if (k==='F5') { e.preventDefault(); presentCmd(!e.shiftKey); return; }   // as in PowerPoint
   if (mod && !e.shiftKey && (k==='l'||k==='L')) { e.preventDefault(); presentCmd(false); return; }   // as in Acrobat
