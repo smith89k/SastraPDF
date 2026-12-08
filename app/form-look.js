@@ -78,7 +78,9 @@ async function fix(bytes, textPdf) {
     const fdict = field.acroField.dict;
     for (const w of field.acroField.getWidgets()) {
       const da = parseDA(str(w.dict.lookup(PDFName.of('DA'))) ?? str(inherited(fdict, 'DA', acro)));
-      if (!needsOwnLook(text, fontInfo(da.font, w.dict.lookup(PDFName.of('DR')) ? w.dict : fdict, acro))) continue;
+      // pdf.js left it with no look at all (a form that came with NeedAppearances true): drawn here too, Latin or not
+      const noLook = !w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'));
+      if (!noLook && !needsOwnLook(text, fontInfo(da.font, w.dict.lookup(PDFName.of('DR')) ? w.dict : fdict, acro))) continue;
       const r = w.getRectangle(), mk = w.getAppearanceCharacteristics(), rot = ((mk?.getRotation() || 0) % 360 + 360) % 360;
       const bw = w.getBorderStyle()?.getWidth() ?? 1, side = rot % 180 !== 0;
       const q = inherited(w.dict, 'Q', acro);
@@ -119,7 +121,10 @@ async function fix(bytes, textPdf) {
     }
   }
   if (!drawn) return bytes;
-  if (!missed) acro.delete(PDFName.of('NeedAppearances'));   // else a reader still has to draw the boxes we couldn't
+  // The flag goes only when every box has a look. Else a reader still has to draw the rest: the boxes we couldn't, and
+  // on a form that came with the flag, every box pdf.js changed (it writes no look for any of them then).
+  const allDrawn = form.getFields().every(f => f.acroField.getWidgets().every(w => w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'))));
+  if (!missed && allDrawn) acro.delete(PDFName.of('NeedAppearances'));
   return doc.save({ updateFieldAppearances: false });
 }
 
