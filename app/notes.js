@@ -10,7 +10,10 @@ const KINDS = Object.freeze(['new', 'improved', 'fixed', 'removed']);   // the w
 const N = (version, date, notes) => Object.freeze({ version, date, notes: Object.freeze(notes.map(([kind, text]) => Object.freeze({ kind, text }))) });
 
 const NOTES = Object.freeze([
-  N('1.4.0', '2026-11-05', [
+  N('1.4.0', '2026-12-08', [
+    ['new', 'Fill in PDF forms, as in Acrobat: click a box and type, tick boxes, pick from lists. Tab and Shift+Tab move from box to box, even onto the next page. Forms that add up totals or format numbers do it as you type. Khmer works too.'],
+    ['new', 'Save and print a filled-in form: what you typed is saved in the file, prints, and shows in Acrobat and other PDF readers. Ctrl+Z takes back one box at a time.'],
+    ['new', 'The form bar above a form: Highlight fields shows the boxes in light blue (required ones in red), and Clear form empties every box after asking first.'],
     ['new', 'Crop pages, as in Acrobat: click Crop in Organize pages, drag a box on the page and double-click it. Choose the margins and which pages, or Remove white margins. What you cut is only hidden, so Set to zero brings it back, even after saving.'],
     ['new', 'Mark up your PDFs: open the Draw section in the Tools panel for Highlight, Pen, Rectangle, Circle, Line and Arrow, with colours, fill, border and thickness. Hold Shift for straight lines, squares and circles. Click a mark with the Select tool to move it, resize it, change it or delete it, even after saving and reopening the file. Marks also show in Acrobat and other PDF readers, and they print.'],
     ['new', 'Two-page view: the new button in the top bar shows pages left and right, in pairs 1-2, 3-4. It is also in the right-click menu and ☰ › View.'],

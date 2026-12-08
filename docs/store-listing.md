@@ -11,6 +11,7 @@ Version 1.4.0:
 
 ```text
 New in this version:
+- Fill in PDF forms: type in boxes, tick boxes and pick from lists, then save and print. Totals add up as you type, Khmer works, and Acrobat shows what you filled in.
 - Crop pages: drag a box or type the margins, on one page or many. What you cut is only hidden, so you can bring it back.
 - Mark up your PDFs: highlight, pen, rectangle, circle, line and arrow, with colours, fill and border. Marks can still be changed after saving.
 - Two-page view: see pages left and right, in pairs 1-2, 3-4.
