@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('sastra', {
   printers: () => ipcRenderer.invoke('printers'),
   print: opts => ipcRenderer.invoke('print', opts),
   printerPrefs: name => ipcRenderer.invoke('printer-prefs', name),
+  // a form box's text set in a one-page PDF (Khmer the form's font can't show; app/form-look.js)
+  textPdf: style => ipcRenderer.invoke('text-pdf', style),
   pathForFile: f => { try { return webUtils.getPathForFile(f) || null; } catch { return null; } },
   // automatic updates (main.js / updater.js) and the right-click menu repair after one
   checkUpdates: () => ipcRenderer.invoke('check-updates'),

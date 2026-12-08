@@ -110,7 +110,7 @@ function createWindow() {
     win.focus();
     win.webContents.send('close-request');
   });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; closeTextWindow(); });   // the hidden text window must not keep the app running
 }
 
 function send(cmd) { if (win) win.webContents.send('menu', cmd); }
@@ -381,6 +381,47 @@ async function printerList() {
   return list.map(p => ({ name: p.name, displayName: p.displayName || p.name, isDefault: p.name === def }));
 }
 ipcMain.handle('printers', () => printerList());
+
+// Form boxes whose font can't show what was typed (Khmer): the text set by Chromium in a hidden window (app/textbox.html,
+// the app's own Noto Sans Khmer, shaped correctly) and printed to a one-page PDF the size of the box. app/form-look.js
+// makes that page the box's look in the saved file. One window, reused; one job at a time.
+let textWin = null, textReady = null, textQueue = Promise.resolve();
+function closeTextWindow() { if (textWin && !textWin.isDestroyed()) textWin.destroy(); textWin = textReady = null; }
+function textWindow() {
+  if (textWin && !textWin.isDestroyed() && textReady) return textReady;
+  textWin = new BrowserWindow({ show: false, width: 1200, height: 800, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false } });
+  textWin.webContents.on('will-navigate', e => e.preventDefault());
+  textWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  textReady = textWin.loadFile(path.join(__dirname, 'app', 'textbox.html')).then(() => textWin);
+  textReady.catch(() => closeTextWindow());
+  return textReady;
+}
+const MIN_PAGE = 72;   // pt: Chromium refuses a page under about an inch ("content area is empty"); form-look.js keeps only the box's part
+const num = (v, lo, hi, d) => { v = +v; return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+async function makeTextPdf(o) {
+  const style = {
+    text: String(o?.text ?? '').slice(0, 20000),
+    width: num(o?.width, 1, 14400, 100), height: num(o?.height, 1, 14400, 20),
+    fontSize: num(o?.fontSize, 0, 300, 0), padding: num(o?.padding, 0, 50, 2),
+    color: (Array.isArray(o?.color) ? o.color : [0, 0, 0]).slice(0, 3).map(c => num(c, 0, 1, 0)),
+    align: [0, 1, 2].includes(o?.align) ? o.align : 0, multiline: !!o?.multiline, comb: Math.floor(num(o?.comb, 0, 1000, 0))
+  };
+  const w = await textWindow();
+  // the values go in as JSON, never as HTML
+  const ok = await w.webContents.executeJavaScript(`window.layout(${JSON.stringify(style)})`);
+  if (!ok) return null;
+  const data = await w.webContents.printToPDF({
+    pageSize: { width: Math.max(style.width, MIN_PAGE) / 72, height: Math.max(style.height, MIN_PAGE) / 72 }, margins: { marginType: 'none' },
+    printBackground: false, preferCSSPageSize: false, generateTaggedPDF: false
+  });
+  return new Uint8Array(data);
+}
+ipcMain.handle('text-pdf', (e, o) => {
+  if (!win || e.sender !== win.webContents) return null;
+  const job = textQueue.then(() => makeTextPdf(o)).catch(err => { console.warn('text-pdf: ' + (err?.message || err)); return null; });
+  textQueue = job;
+  return job;
+});
 ipcMain.handle('print', (_e, o = {}) => new Promise(res => {
   if (!win) return res({ ok: false, reason: 'no window' });
   win.webContents.print({

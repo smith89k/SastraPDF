@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- A form box's text, set by Chromium and printed to a one-page PDF (main.js 'text-pdf'; app/form-look.js). Never shown. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<style>
+  @page { margin: 0; }
+  html, body { margin: 0; padding: 0; background: transparent; }
+  #t { position: absolute; left: 0; top: 0; overflow: hidden; box-sizing: border-box;
+       font-family: 'Noto Sans Khmer', 'IBM Plex Sans', 'Khmer UI', sans-serif; line-height: 1.2; }
+  #t .one { white-space: pre; position: absolute; left: 0; right: 0; }
+  #t .many { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #t .cell { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="t"></div>
+<script src="textbox.js"></script>
+</body>
+</html>
