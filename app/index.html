@@ -1181,6 +1181,7 @@ async function openFiles(files){
   await queueOpen(list.map(f => ({ name: f.name, path: desk?.pathForFile(f) || null, read: async () => ({ data: await f.arrayBuffer() }) })));
 }
 function activate(id){
+  SastraForms.finish();   // leaves a form box at once (its number style, totals and undo step), before its page goes
   const prev = active(); if (prev) prev.scroll = { t:viewer.scrollTop, l:viewer.scrollLeft };
   state.activeId = id;
   if (draw.isDrawTool(state.tool) && !draw.canDraw()) setTool('select');   // a tool left on must not reach a protected file
@@ -1429,7 +1430,7 @@ function trimPages(d){
     const i = +el.dataset.i;
     if (!el.isConnected) { draws.live.delete(el); continue; }
     const keep = one ? Math.abs(i - d.current) <= (two ? 5 : 2) : Math.abs(el.offsetTop + el.offsetHeight / 2 - mid) <= reach;
-    if (keep || draws.running.has(i)) continue;
+    if (keep || draws.running.has(i) || el.contains(document.activeElement)) continue;   // never the page being typed in
     const c = el.querySelector(':scope > canvas');
     if (c) { c.width = c.height = 0; c.remove(); }
     SastraForms.drop(el);
