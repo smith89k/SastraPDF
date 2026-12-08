@@ -817,7 +817,9 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   At release: What's new entry (filling in forms) and the Store's "What's new in this version".
 - **Released v1.4.0 on 2026-12-08** (Store-only; run 48060082144, every step passed): filling in forms, Crop, marks, two-page
   view, the Store update panel, the protected-PDF and wheel fixes. GitHub release v1.4.0 has Sastra-PDF-Store-1.4.0.msix
-  (167 739 168 bytes, SHA-256 c4e0dba2…fbc4bbc7; a copy in dist-store\). Before it: forms-test 59, unit/form-look 13 (the
+  (167 739 168 bytes, SHA-256 c4e0dba2…fbc4bbc7; a copy in dist-store\from-github\). The user then asked for the Store package
+  built on this PC instead: `pnpm run dist:store` → dist-store\Sastra-PDF-Store-1.4.0.msix (167 739 008 bytes, SHA-256
+  7cbf5253…3c7da8), store-check passed; that one is to be submitted. Before it: forms-test 59, unit/form-look 13 (the
   older suites are not on this PC). Still to do: submit the .msix in Partner Center with the 1.4.0 text from docs/store-listing.md.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
