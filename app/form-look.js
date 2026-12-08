@@ -67,6 +67,10 @@ async function fix(bytes, textPdf) {
   if (!textPdf || !search(bytes, '/NeedAppearances true')) return bytes;   // pdf.js sets it only when a box got no look
   // Rewriting a signed file breaks its signature, and pdf-lib can't write a protected one: those stay as pdf.js left them.
   if (search(bytes, '/Encrypt') || search(bytes, '/ByteRange')) return bytes;
+  // pdf-lib can't read every file pdf.js can: then the file stays as pdf.js saved it (readers draw the boxes), and saving works
+  try { return await drawLooks(bytes, textPdf); } catch (e) { console.warn('form looks:', e); return bytes; }
+}
+async function drawLooks(bytes, textPdf) {
   const { PDFDocument, PDFName, PDFDict, PDFString, PDFTextField, PDFNumber, decodePDFRawStream } = PDFLib;
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const form = doc.getForm(), acro = form.acroForm.dict;
@@ -93,12 +97,15 @@ async function fix(bytes, textPdf) {
       const cur = w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'));
       if (cur?.dict && str(cur.dict.lookup(PDFName.of('SastraLook'))) === key) { drawn++; continue; }   // drawn by an earlier save
       let pdf = null; try { pdf = await textPdf(style); } catch (e) { console.warn(e); }
-      if (!pdf || !pdf.length) { missed++; continue; }
-      const [page] = await doc.embedPdf(pdf, [0]);
-      await page.embed();   // now, so its drawing can be copied into the look below
-      const sx = doc.context.lookup(page.ref), body = decodePDFRawStream(sx).decode();
-      const sxRes = sx.dict.get(PDFName.of('Resources')), sxM = sx.dict.lookup(PDFName.of('Matrix'))?.asArray?.().map(n => n.asNumber());
-      doc.context.delete(page.ref);
+      let page, body, sxRes, sxM;
+      try {
+        if (!pdf || !pdf.length) throw new Error('no text page');
+        [page] = await doc.embedPdf(pdf, [0]);
+        await page.embed();   // now, so its drawing can be copied into the look below
+        const sx = doc.context.lookup(page.ref); body = decodePDFRawStream(sx).decode();
+        sxRes = sx.dict.get(PDFName.of('Resources')); sxM = sx.dict.lookup(PDFName.of('Matrix'))?.asArray?.().map(n => n.asNumber());
+        doc.context.delete(page.ref);
+      } catch (e) { if (pdf) console.warn(e); missed++; continue; }   // that box is left to readers (the flag stays)
       const tw = style.width, th = style.height;
       // the box's own background and border (as pdf.js draws them), then the text page, its top at the box's top
       let ops = '';
@@ -123,7 +130,9 @@ async function fix(bytes, textPdf) {
   if (!drawn) return bytes;
   // The flag goes only when every box has a look. Else a reader still has to draw the rest: the boxes we couldn't, and
   // on a form that came with the flag, every box pdf.js changed (it writes no look for any of them then).
-  const allDrawn = form.getFields().every(f => f.acroField.getWidgets().every(w => w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'))));
+  // Empty text boxes and push buttons with no look are normal (nothing to draw); a box holding something isn't.
+  const holds = f => { try { return f instanceof PDFTextField ? !!f.getText() : !(f instanceof PDFLib.PDFButton); } catch { return true; } };
+  const allDrawn = form.getFields().every(f => !holds(f) || f.acroField.getWidgets().every(w => w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'))));
   if (!missed && allDrawn) acro.delete(PDFName.of('NeedAppearances'));
   return doc.save({ updateFieldAppearances: false });
 }
