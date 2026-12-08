@@ -7,24 +7,14 @@ Copy these into Partner Center (docs/updates-setup.md section 7). Written for pe
 Paste into Partner Center › Store listings › English › "What's new in this version" (1500 characters at most). Every release
 gets its own, written from that version's entry in `app/notes.js`; replace this one each time.
 
-Version 1.4.0:
+Version 1.5.0:
 
 ```text
 New in this version:
-- Fill in PDF forms: type in boxes, tick boxes and pick from lists, then save and print. Totals add up as you type, Khmer works, and Acrobat shows what you filled in.
-- Crop pages: drag a box or type the margins, on one page or many. What you cut is only hidden, so you can bring it back.
-- Mark up your PDFs: highlight, pen, rectangle, circle, line and arrow, with colours, fill and border. Marks can still be changed after saving.
-- Two-page view: see pages left and right, in pairs 1-2, 3-4.
-- Update badge: see a new version coming, watch it download, then click Install.
-
-Improved:
-- Zoomed in while maximized, the hand tool and the mouse wheel move smoothly from one page to the next.
-- Check for Updates now answers inside Sastra PDF.
-
-Fixed:
-- Rotating, deleting or moving pages in a protected PDF could leave a file that would not open. Sastra PDF now says the file is protected and leaves it as it was.
-- Long PDFs no longer freeze or close when you spin the mouse wheel very fast.
-- After Restore, the Pages panel shows the page you reached while maximized.
+- Fill in PDF forms, as in Acrobat: click a box and type, tick boxes, pick from lists. Tab moves from box to box, even onto the next page.
+- Forms that add up totals or format numbers do it as you type. Khmer works too.
+- Save and print a filled-in form: what you typed is saved in the file, prints, and shows in Acrobat and other PDF readers. Ctrl+Z takes back one box at a time.
+- Highlight fields shows the boxes in light blue (required ones in red), and Clear form empties every box after asking first.
 ```
 
 ## Description

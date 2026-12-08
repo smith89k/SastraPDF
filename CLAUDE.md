@@ -815,12 +815,13 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   ticks not showing on screen, a box left by Ctrl+Tab or a freed page not finished, NeedAppearances forms losing looks,
   hybrid XFA forms refused, a save stopped by a drawing pdf-lib can't read. Not run: the older suites (gone from this PC).
   At release: What's new entry (filling in forms) and the Store's "What's new in this version".
-- **Released v1.4.0 on 2026-12-08** (Store-only; run 48060082144, every step passed): filling in forms, Crop, marks, two-page
-  view, the Store update panel, the protected-PDF and wheel fixes. GitHub release v1.4.0 has Sastra-PDF-Store-1.4.0.msix
-  (167 739 168 bytes, SHA-256 c4e0dba2…fbc4bbc7; a copy in dist-store\from-github\). The user then asked for the Store package
-  built on this PC instead: `pnpm run dist:store` → dist-store\Sastra-PDF-Store-1.4.0.msix (167 739 008 bytes, SHA-256
-  7cbf5253…3c7da8), store-check passed; that one is to be submitted. Before it: forms-test 59, unit/form-look 13 (the
-  older suites are not on this PC). Still to do: submit the .msix in Partner Center with the 1.4.0 text from docs/store-listing.md.
+- **1.4.0 was already in the Microsoft Store** (built on this PC and submitted around 2026-11-05, before forms; no GitHub
+  release then). On 2026-12-08 a GitHub release v1.4.0 (run 48060082144) was made by mistake from main WITH forms; it was
+  never submitted. Forms therefore ship as **1.5.0** (What's new entry 2026-12-08; 1.4.0's entry is back to 2026-11-05).
+  The user builds Store packages on this PC (`pnpm run dist:store`), not through GitHub: dist-store\Sastra-PDF-Store-1.5.0.msix
+  (167 738 986 bytes, SHA-256 6e02dcd5…0aeb1e, Identity Version 1.5.0.0), store-check passed. Before it: forms-test 59,
+  unit/form-look 13 (the older suites are not on this PC). Still to do: submit it in Partner Center with the 1.5.0 text in
+  docs/store-listing.md.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
