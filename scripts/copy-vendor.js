@@ -10,13 +10,14 @@ fs.mkdirSync(out, { recursive: true });
 const files = [
   'pdfjs-dist/build/pdf.min.mjs',
   'pdfjs-dist/build/pdf.worker.min.mjs',
+  'pdfjs-dist/build/pdf.sandbox.min.mjs',
   'pdf-lib/dist/pdf-lib.min.js'
 ];
 // pdf.js support files: image decoders for scanned pages (JBIG2, JPEG 2000) and colour profiles,
 // the 14 standard PDF fonts, and character maps for Chinese/Japanese/Korean text.
-// quickjs-eval.* runs scripts inside PDF forms, which the app never does, so it stays out.
+// quickjs-eval.* (with pdf.sandbox.min.mjs) runs a PDF form's own scripts — number style, totals, keys a box refuses —
+// sealed inside WebAssembly: they can't reach files, the network or the app.
 const dirs = ['wasm', 'standard_fonts', 'cmaps'];
-const skip = f => /^quickjs-eval\./.test(f);
 
 const need = src => { if (!fs.existsSync(src)) { console.error('Missing ' + src + ' — run "pnpm install" again.'); process.exit(1); } };
 for (const f of files) {
@@ -27,7 +28,7 @@ for (const f of files) {
 for (const d of dirs) {
   const src = path.join(root, 'node_modules', 'pdfjs-dist', d); need(src);
   const dst = path.join(out, 'pdfjs', d); fs.mkdirSync(dst, { recursive: true });
-  const list = fs.readdirSync(src).filter(f => !skip(f));
+  const list = fs.readdirSync(src);
   for (const f of list) fs.copyFileSync(path.join(src, f), path.join(dst, f));
   console.log('vendor: pdfjs/' + d + '/ (' + list.length + ' files)');
 }
