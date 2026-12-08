@@ -24,8 +24,58 @@
     for (const list of objects.values()) for (const f of list) if (FILLABLE.has(f.type)) any = true;
     if (!any) return form;
     form.has = true; form.objects = objects;
-    try { form.xfa = !!(await d.pdf.getMetadata()).info?.IsXFAPresent; } catch {}
+    form.ids = new Set([...objects.values()].flat().map(f => f.id));
+    let meta = null;
+    try { meta = await d.pdf.getMetadata(); form.xfa = !!meta.info?.IsXFAPresent; } catch {}
+    if (live(d)) await startScripts(d, meta);
     return form;
+  }
+
+  // The form's scripts: only for files that have some (a field action or a document script).
+  async function startScripts(d, meta) {
+    const form = d.form;
+    let docActions = null, calcOrder = null;
+    try { [docActions, calcOrder] = await Promise.all([d.pdf.getJSActions(), d.pdf.getCalculationOrderIds()]); } catch (e) { console.warn(e); }
+    const fieldActions = [...form.objects.values()].flat().some(f => f.actions && (f.actions.size ?? Object.keys(f.actions).length));   // a Map from pdf.js
+    if (!fieldActions && !docActions) return;
+    const pdf = d.pdf;
+    const docInfo = { ...(meta?.info || {}), baseURL: '', filesize: d.bytes.length, filename: d.name, metadata: meta?.metadata?.getRaw?.(),
+      authors: meta?.metadata?.get?.('dc:creator'), numPages: d.n, URL: '', actions: docActions };
+    const script = await root.SastraFormScript.create({
+      objects: form.objects, calcOrder, docInfo,
+      ui: { alert: msg => api.askChoice(msg, [['OK', 'primary']]), send: detail => { if (d.pdf === pdf) fromSandbox(d, detail); } }
+    });
+    if (!script) return;
+    if (d.pdf !== pdf || d.form !== form) { script.destroy(); return; }   // reloaded meanwhile
+    form.script = script;
+    form.eventBus = { dispatch(name, e) { if (name === 'dispatcheventinsandbox') form.script?.dispatch(e?.detail); }, on() {}, off() {}, _on() {}, _off() {} };
+    script.dispatch({ id: 'doc', name: 'Open' });
+    try { const page = await pdf.getPage(d.current + 1); script.dispatch({ id: 'page', name: 'PageOpen', pageNumber: d.current + 1, actions: await page.getJSActions() }); } catch {}
+  }
+
+  // What a document's sandbox says: new values for its boxes (and the totals they drive), or a request to the app.
+  let lastUpdate = 0;
+  function fromSandbox(d, detail) {
+    lastUpdate = performance.now();
+    if (!detail) return;
+    const { id, siblings, command, value } = detail;
+    if (!id) {
+      const here = api.active() === d;
+      if (command === 'print') { if (here) api.printCmd(); }
+      else if (command === 'page-num') { if (here) api.goTo(value); }
+      else if (command === 'FirstPage' || command === 'LastPage' || command === 'NextPage' || command === 'PrevPage') {
+        if (here) api.goTo(command === 'FirstPage' ? 0 : command === 'LastPage' ? d.n - 1 : d.current + (command === 'NextPage' ? 1 : -1));
+      }
+      else if (command === 'error') console.warn('Form script:', value);
+      return;   // zoom, layout, SaveAs, clear, println: not for a form to decide
+    }
+    delete detail.id; delete detail.siblings;
+    for (const eid of siblings ? [id, ...siblings] : [id]) {
+      if (!d.form.ids?.has(eid)) continue;
+      const el = api.active() === d ? document.querySelector(`#pages [data-element-id="${eid}"]`) : null;
+      if (el) el.dispatchEvent(new CustomEvent('updatefromsandbox', { detail }));
+      else d.pdf.annotationStorage.setValue(eid, detail);
+    }
   }
   const has = d => !!d?.form?.has;
   // Boxes that take typing: a form that isn't XFA-only and that its owner lets people fill in.
@@ -79,7 +129,7 @@
     div.addEventListener('change', edited);
     div.addEventListener('keydown', e => {
       const t = e.target;
-      if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && t.tagName === 'INPUT' && !/^(checkbox|radio)$/.test(t.type)) { t.blur(); return; }
+      if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && t.tagName === 'INPUT' && !/^(checkbox|radio)$/.test(t.type)) { leave(); return; }
       if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) tabOn(d, e);
     });
   }
@@ -105,12 +155,13 @@
 
   // Before Save, Print, an export or a page edit: the box being typed in is finished as if left, and whatever it
   // drives (the form's totals) has landed in the values.
-  let lastUpdate = 0;
-  if (typeof window !== 'undefined') window.addEventListener('updatefromsandbox', () => { lastUpdate = performance.now(); }, true);
+  // Leaving a box = the focus moves to the page area, as a click on the page does. pdf.js only finishes a box (its
+  // number style, the totals it drives) when the focus goes somewhere: a bare blur() leaves it half done.
+  const leave = () => document.getElementById('viewer').focus({ preventScroll: true });
   async function finish() {
     const el = document.activeElement;
     if (!inBox(el)) return;
-    el.blur();
+    leave();
     const t0 = performance.now();
     await new Promise(res => (function tick() {
       const now = performance.now();
