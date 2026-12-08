@@ -817,7 +817,7 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   At release: What's new entry (filling in forms) and the Store's "What's new in this version".
 - **1.4.0 was already in the Microsoft Store** (built on this PC and submitted around 2026-11-05, before forms; no GitHub
   release then). On 2026-12-08 a GitHub release v1.4.0 (run 48060082144) was made by mistake from main WITH forms; it was
-  never submitted. Forms therefore ship as **1.5.0** (What's new entry 2026-12-08; 1.4.0's entry is back to 2026-11-05).
+  never submitted, and deleted with its tag the same day. Forms therefore ship as **1.5.0** (What's new entry 2026-12-08; 1.4.0's entry is back to 2026-11-05).
   The user builds Store packages on this PC (`pnpm run dist:store`), not through GitHub: dist-store\Sastra-PDF-Store-1.5.0.msix
   (167 738 986 bytes, SHA-256 6e02dcd5…0aeb1e, Identity Version 1.5.0.0), store-check passed. Before it: forms-test 59,
   unit/form-look 13 (the older suites are not on this PC). Still to do: submit it in Partner Center with the 1.5.0 text in
