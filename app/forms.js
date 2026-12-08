@@ -32,14 +32,18 @@
     d.form = form;
     let objects = null;
     try { objects = await d.pdf.getFieldObjects(); } catch (e) { console.warn(e); }
-    if (!objects || !objects.size) return form;
     let any = false;
-    for (const list of objects.values()) for (const f of list) if (FILLABLE.has(f.type)) any = true;
-    if (!any) return form;
+    if (objects) for (const list of objects.values()) for (const f of list) if (FILLABLE.has(f.type)) any = true;
+    if (!any) {
+      // No boxes, but an XFA form ("dynamic", made in Adobe LiveCycle): the bar says why nothing can be typed.
+      // Hybrid forms (XFA and ordinary boxes) fill like any other, as in Acrobat, Edge and Firefox.
+      try { if ((await d.pdf.getMetadata()).info?.IsXFAPresent) form.has = form.xfa = true; } catch {}
+      return form;
+    }
     form.has = true; form.objects = objects;
     form.ids = new Set([...objects.values()].flat().map(f => f.id));
     let meta = null;
-    try { meta = await d.pdf.getMetadata(); form.xfa = !!meta.info?.IsXFAPresent; } catch {}
+    try { meta = await d.pdf.getMetadata(); } catch {}
     // A protected file: filling in only when its owner allows it (Acrobat's rule). No limits = null.
     try {
       const got = await d.pdf.getPermissions(), F = lib().PermissionFlag;
@@ -171,7 +175,7 @@
     }
   }
   const has = d => !!d?.form?.has;
-  // Boxes that take typing: a form that isn't XFA-only and that its owner lets people fill in.
+  // Boxes that take typing: a form with ordinary boxes (not XFA-only) that its owner lets people fill in.
   const live = d => has(d) && !d.form.xfa && d.form.canFill;
 
   // page.render options: forms draw their boxes in the layer (the canvas leaves them out); thumbnails and other
