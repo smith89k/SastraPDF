@@ -11,6 +11,7 @@
 <title>Sastra PDF</title>
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="stylesheet" href="vendor/fonts/fonts.css"><!-- bundled, no network: see scripts/copy-vendor.js -->
+<link rel="stylesheet" href="forms.css">
 <style>
 /* Layout: desktop document workbench — menu bar, document tabs, view toolbar, then thumbnails | page canvas | organize tools, status bar at the foot. */
 :root{
@@ -672,6 +673,7 @@ select.big option{padding:8px 10px}
 <script src="marks.js"></script>
 <script src="draw.js"></script>
 <script src="crop.js"></script>
+<script src="forms.js"></script>
 <script>
 (() => {
 const ICONS = {
@@ -1103,7 +1105,7 @@ const targets = d => d.sel.size ? [...d.sel].sort((a,b)=>a-b) : [d.current];
 // Opening (the progress box) passes hooks: onTask(loadingTask) to cancel it, onPage(i, n) while every page's size is
 // read, isCancelled() — then it throws an Error with .cancelled (the half-read document is freed).
 async function loadPdf(d, { onTask, onPage, isCancelled } = {}){
-  if (d.pdf) SastraOps.closePdf(d.pdf);   // free the previous copy (each edit re-opens the document)
+  if (d.pdf) { SastraForms.close(d); SastraOps.closePdf(d.pdf); }   // free the previous copy (each edit re-opens the document)
   await pdfReady;
   // Marks of ours are kept apart from the working copy while it is open: they go back in through marksIn
   d.marks ??= [];
@@ -1122,6 +1124,7 @@ async function loadPdf(d, { onTask, onPage, isCancelled } = {}){
       onPage?.(i, d.n);
     }
   } catch(e){ const s = stopped(); if (s) { task.destroy(); throw s; } throw e; }   // a destroyed task rejects: still a cancel
+  await SastraForms.prepare(d);   // form boxes (nothing for files without fields)
   d.thumbCanvas = []; d.viewGen = (d.viewGen||0)+1;
 }
 // A new tab from PDF bytes → the doc. Throws an Error with .reason ('engine' | 'password' | 'damaged') and .userReason
@@ -1164,7 +1167,7 @@ async function closeDoc(id){
   const d = state.docs.find(x => x.id===id); if (!d) return;
   if (d.dirty && !d.sample && !(await askConfirm(`${d.name} has changes that haven't been saved. Close it anyway?`))) return;
   const idx = state.docs.indexOf(d);
-  SastraOps.closePdf(d.pdf); if (d.outPdf) SastraOps.closePdf(d.outPdf.pdf);
+  SastraForms.close(d); SastraOps.closePdf(d.pdf); if (d.outPdf) SastraOps.closePdf(d.outPdf.pdf);
   state.docs.splice(idx,1); state.combine = state.combine.filter(c => c.id!==id);
   if (state.activeId === id) { const nx = state.docs[Math.min(idx, state.docs.length-1)]; state.activeId = null; if (nx) activate(nx.id); else { renderTabs(); renderThumbs(); renderViewer(); updateUI(); } }
   else { renderTabs(); updateUI(); }
@@ -1330,6 +1333,7 @@ function renderViewer(restore){
   if (!d) { if (app.classList.contains('focus')) toggleFocus(false); draw.sync(null); if (draw.isDrawTool(state.tool) || state.tool === 'crop') setTool('select'); return; }
   focusFit(d);
   if (d.fit) d.zoom = fitZoom(d, d.fit);
+  pagesEl.style.setProperty('--scale-factor', d.zoom);   // form boxes follow the zoom
   setFlow(d);
   d.viewGen++;
   stopDraws();
@@ -1396,6 +1400,7 @@ function trimPages(d){
     if (keep || draws.running.has(i)) continue;
     const c = el.querySelector(':scope > canvas');
     if (c) { c.width = c.height = 0; c.remove(); }
+    SastraForms.drop(el);
     delete el.dataset.drawn; draws.live.delete(el);
     d.pdf.getPage(i + 1).then(p => p.cleanup()).catch(() => {});
   }
@@ -1414,11 +1419,12 @@ async function drawPage(d, i, el){
     // Shown 1:1, the canvas is opaque, so Chromium draws the text with ClearType as Acrobat does. A canvas held to the
     // 4800 px limit is stretched: it stays transparent (grey edges), since stretched colour fringes look worse.
     const ctx = c.getContext('2d', scale < want ? undefined : { alpha:false }); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
-    job.task = page.render({ canvasContext:ctx, viewport:vp });
+    job.task = page.render({ canvasContext:ctx, viewport:vp, ...SastraForms.renderOpts(d) });
     await job.task.promise;
     if (job.cancelled || gen !== d.viewGen) return;
     const old = el.querySelector(':scope > canvas'); if (old) { old.width = old.height = 0; old.replaceWith(c); } else el.prepend(c);
     draws.live.add(el);
+    await SastraForms.layer(d, i, el, page, page.getViewport({ scale:d.zoom }));   // form boxes over the canvas
   } catch(e){ /* page render cancelled or failed; leave it blank */ }
   finally {
     if (draws.running.get(i) === job) draws.running.delete(i);
@@ -1432,7 +1438,7 @@ function setZoom(z, fit=null, keepTop=false){
   const cy = (viewer.scrollTop + ay) / Math.max(1, viewer.scrollHeight);
   const cx = (viewer.scrollLeft + viewer.clientWidth/2) / Math.max(1, viewer.scrollWidth);
   const anchor = maxed() ? viewAnchor(d) : null;
-  d.zoom = nz; d.viewGen++; setFlow(d); stopDraws();
+  d.zoom = nz; d.viewGen++; setFlow(d); stopDraws(); pagesEl.style.setProperty('--scale-factor', nz);
   for (const el of pagesEl.children) if (el.querySelector(':scope > canvas')) draws.live.add(el);
   [...pagesEl.children].forEach((el,i) => { const s=d.sizes[i]; el.style.width=s.w*nz+'px'; el.style.height=s.h*nz+'px'; io.unobserve(el); io.observe(el); });
   if (fit === 'page') goTo(d.current, true);
@@ -1493,6 +1499,7 @@ function markViewerSel(){
 let pan = null;
 viewer.addEventListener('pointerdown', e => {
   if (e.button !== 0 && e.button !== 1) return;
+  if (e.button === 0 && !state.space && SastraForms.inBox(e.target)) return;   // a form box: click, type, tick (also under the hand tool)
   const handOn = state.tool === 'hand' || state.space || e.button === 1;
   if (handOn) {
     pan = { x:e.clientX, y:e.clientY, l:viewer.scrollLeft, t:viewer.scrollTop, id:e.pointerId };
@@ -1530,6 +1537,12 @@ viewer.addEventListener('wheel', e => {   // maximized with the page fitted: the
 
 const draw = SastraDraw.init({ active:() => active(), viewer, pages:pagesEl, busy:() => state.busy, change:changeMarks, tool:() => state.tool, setTool:t => setTool(t), maxed:() => maxed(), toast:(m, bad) => toast(m, bad) });
 const crop = SastraCrop.init({ active:() => active(), viewer, pages:pagesEl, busy:() => state.busy, tool:() => state.tool, setTool:t => setTool(t), toast:(m, bad) => toast(m, bad), refuse:d => refuseProtected(d), marksOn:(d, i) => marksOn(d, i), apply:cropPages });
+// Form boxes (app/forms.js): typing marks the file as changed.
+SastraForms.init({
+  active:() => active(), pdfjs:() => pdfjsLib, askConfirm:(...a) => askConfirm(...a), askChoice:(...a) => askChoice(...a), toast:(m, bad) => toast(m, bad),
+  printCmd:() => printCmd(), onEdited:d => { if (!d.dirty) { d.dirty = true; renderTabs(); updateUI(); } }, onStep:() => {}
+});
+SastraForms.toolChanged(state.tool);
 // Sets each page's visible part; nothing is deleted, so it undoes, and zero margins bring the page back even after saving.
 async function cropPages(d, pages, margins, i){
   const n = pages.length;
@@ -1551,7 +1564,7 @@ async function cropCmd(){
 function setTool(t){
   if (draw.isDrawTool(t) && !draw.canDraw()) return;
   state.tool = t;
-  draw.toolChanged(t); crop.toolChanged(t);
+  draw.toolChanged(t); crop.toolChanged(t); SastraForms.toolChanged(t);
   $('#tSelect').classList.toggle('on', t==='select'); $('#tHand').classList.toggle('on', t==='hand');
   viewer.classList.toggle('hand', t==='hand' || state.space);
   $('#stTool').textContent = t==='hand' ? 'Hand tool — drag to move the page' : draw.isDrawTool(t) ? `${SastraDraw.NAMES[t]} — drag on the page · Esc to stop` : t==='crop' ? 'Crop — drag a box on the page · Esc to stop' : 'Select tool';
@@ -1649,7 +1662,7 @@ async function drawThumb(d, i, box){
     const scale = ((box.clientWidth || 128) * 2) / s.w; const vp = page.getViewport({scale});
     const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
     const ctx = c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
-    const task = page.render({ canvasContext:ctx, viewport:vp }); if (thumbJobs.running === i) thumbJobs.task = task;
+    const task = page.render({ canvasContext:ctx, viewport:vp, ...SastraForms.renderOpts(d, 'thumb') }); if (thumbJobs.running === i) thumbJobs.task = task;
     await task.promise;
     SastraMarks.paint(ctx, marksOn(d, i), vp);
     if (active() !== d || !box.isConnected) return;

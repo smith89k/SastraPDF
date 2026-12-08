@@ -1,0 +1,48 @@
+/* Form boxes over the page (app/forms.js). The layout rules are pdf.js 6.4.299's own (web/pdf_viewer.css,
+   .annotationLayer, widgets only); the look on top is Acrobat's: light blue boxes, required ones outlined in red.
+   The page is always white, so the colours are the same in both themes. */
+#pages{--user-unit:1;--total-scale-factor:calc(var(--scale-factor, 1) * var(--user-unit));--scale-round-x:1px;--scale-round-y:1px}
+.page>.annotationLayer{position:absolute;top:0;left:0;pointer-events:none;transform-origin:0 0;color-scheme:only light;
+  --input-focus-border-color:#3b6fd8;--input-focus-outline:1px solid #fff;--input-hover-border-color:#000;--form-fill:rgb(204,215,255)}
+.annotationLayer[data-main-rotation="90"]{transform:rotate(90deg) translateY(-100%)}
+.annotationLayer[data-main-rotation="180"]{transform:rotate(180deg) translate(-100%,-100%)}
+.annotationLayer[data-main-rotation="270"]{transform:rotate(270deg) translateX(-100%)}
+#pages:not(.forms-live) .annotationLayer *{pointer-events:none!important}
+.annotationLayer section{position:absolute;text-align:initial;pointer-events:auto;box-sizing:border-box;transform-origin:0 0;user-select:none}
+.annotationLayer section svg{position:absolute;width:100%;height:100%;top:0;left:0}
+.annotationLayer .hasOwnCanvas:not(.sandboxModified) :is(input,textarea){display:none}
+.annotationLayer .hasOwnCanvas.sandboxModified canvas.annotationContent{display:none}
+.annotationLayer canvas.annotationContent{position:absolute;width:100%;height:100%;pointer-events:none}
+.annotationLayer .buttonWidgetAnnotation.pushButton>a{position:absolute;font-size:1em;top:0;left:0;width:100%;height:100%;cursor:pointer}
+.annotationLayer .buttonWidgetAnnotation.pushButton:not(.hasBorder)>a:hover{opacity:.2;background-color:rgb(255 255 0)}
+.annotationLayer .hasBorder{background-size:100% 100%}
+.annotationLayer .textWidgetAnnotation :is(input,textarea),
+.annotationLayer .choiceWidgetAnnotation select,
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input{
+  background:transparent;border:2px solid transparent;box-sizing:border-box;font:calc(9px * var(--total-scale-factor)) sans-serif;
+  height:100%;margin:0;vertical-align:top;width:100%;color:#000;user-select:text}
+.annotationLayer .textWidgetAnnotation :is(input,textarea){cursor:text}
+.annotationLayer .choiceWidgetAnnotation select,.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input{cursor:pointer}
+.annotationLayer .choiceWidgetAnnotation select{appearance:auto}
+.annotationLayer .choiceWidgetAnnotation select option{padding:0}
+.annotationLayer .textWidgetAnnotation textarea{resize:none}
+.annotationLayer .textWidgetAnnotation :is(input,textarea)[disabled],.annotationLayer .choiceWidgetAnnotation select[disabled],
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input[disabled]{background:none;cursor:not-allowed}
+.annotationLayer .textWidgetAnnotation :is(input,textarea):hover,.annotationLayer .choiceWidgetAnnotation select:hover,
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input:hover{border:2px solid var(--input-hover-border-color);border-radius:2px}
+.annotationLayer .textWidgetAnnotation :is(input,textarea):focus,.annotationLayer .choiceWidgetAnnotation select:focus{
+  background:#fff;border:2px solid var(--input-focus-border-color);border-radius:2px;outline:var(--input-focus-outline)}
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) :focus{border:2px solid var(--input-focus-border-color);border-radius:2px;outline:var(--input-focus-outline)}
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input{appearance:none}
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) [data-canvas-name="checked"]:has(~ input:checked){display:block}
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) [data-canvas-name="checked"]:has(~ input:not(:checked)){display:none}
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) [data-canvas-name="unchecked"]:has(~ input:checked){display:none}
+.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) [data-canvas-name="unchecked"]:has(~ input:not(:checked)){display:block}
+.annotationLayer .textWidgetAnnotation input.comb{--comb-width:0px;--comb-letter-spacing:calc(var(--comb-width) - 1ch);font-family:monospace;
+  letter-spacing:var(--comb-letter-spacing);overflow-x:hidden;padding:0;text-indent:calc(var(--comb-offset,0) * var(--comb-width) + var(--comb-letter-spacing) / 2)}
+.annotationLayer .textWidgetAnnotation input.comb:focus{background-image:repeating-linear-gradient(to right,transparent 0 calc(var(--comb-width) - 1px),var(--input-focus-border-color) calc(var(--comb-width) - 1px) var(--comb-width))}
+/* Highlight fields (on unless html.forms-plain): Acrobat's light blue, required boxes outlined in red */
+html:not(.forms-plain) .annotationLayer .textWidgetAnnotation :is(input,textarea):not(:focus),
+html:not(.forms-plain) .annotationLayer .choiceWidgetAnnotation select:not(:focus),
+html:not(.forms-plain) .annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton){background-color:var(--form-fill)!important}
+html:not(.forms-plain) .annotationLayer :is(input,textarea,select):required{outline:1px solid red}
