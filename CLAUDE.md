@@ -847,6 +847,11 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   never commit it; grey.pdf stays DeviceGray; encoder blocked → JPEG), reduce-replace-test.js 36 (the right-click copy is
   /JPXDecode). compare.py (PyMuPDF) gives per-page PSNR against the original. At release: What's new entry (smaller
   reduced files, like Acrobat) and the About credit is already in.
+- **Released v1.6.0 on 2026-12-09** (Store package through GitHub Actions at the user's wish, run 48222119487, check /
+  build / publish all passed): JPEG 2000 Reduce + right-click Reduce replace/backup. GitHub release v1.6.0 has
+  Sastra-PDF-Store-1.6.0.msix (167 888 039 bytes, SHA-256 851d3599…5f840a2f). Before the push the user's scan's file name
+  was scrubbed from the 10 unpushed commits (filter-branch). Not run before it: the older suites (forms, print…).
+  Still to do: submit it in Partner Center with the 1.6.0 text in docs/store-listing.md.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
