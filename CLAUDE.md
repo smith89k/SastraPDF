@@ -830,8 +830,8 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   unit/form-look 13 (the older suites are not on this PC). Still to do: submit it in Partner Center with the 1.5.0 text in
   docs/store-listing.md.
 - **Right-click Reduce: replace or keep a backup (2026-12-09, on main, not pushed)**: see "Explorer menu". Tests in this
-  session's scratchpad `t\` (…9034147159\scratchpad	): unit/swap.test.js 9, reduce-replace-test.js 35 (make-pdfs.py
-  makes pdfsig.pdf / small.pdf with Python Pillow). Reaches users with the next Store release (no DLL or manifest change).
+  session's scratchpad `t\` (…\079034147159\scratchpad\t): unit/swap.test.js 9, reduce-replace-test.js 35 (make-pdfs.py
+  makes pdfs\big.pdf / small.pdf with Python Pillow). Reaches users with the next Store release (no DLL or manifest change).
   At release: What's new entry and the Store's "What's new in this version".
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
