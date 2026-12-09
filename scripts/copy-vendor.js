@@ -33,6 +33,15 @@ for (const d of dirs) {
   console.log('vendor: pdfjs/' + d + '/ (' + list.length + ' files)');
 }
 
+// JPEG 2000 encoder for Reduce file size (reduce.js): OpenJPEG (BSD-2) built for WebAssembly by Cornerstone (MIT).
+// Only the encoder: pdf.js already decodes JPEG 2000 with its own copy (pdfjs/wasm).
+{
+  const src = path.join(root, 'node_modules', '@cornerstonejs', 'codec-openjpeg', 'dist'), dst = path.join(out, 'openjpeg');
+  fs.mkdirSync(dst, { recursive: true });
+  for (const f of ['openjpegwasm.js', 'openjpegwasm.wasm']) { need(path.join(src, f)); fs.copyFileSync(path.join(src, f), path.join(dst, f)); }
+  console.log('vendor: openjpeg/ (JPEG 2000 encoder)');
+}
+
 // UI fonts ship inside the app (the app makes no network requests on its own): Fontsource's
 // @font-face rules for the weights the UI uses, Latin and Khmer subsets only, woff2 only,
 // merged into vendor/fonts/fonts.css. Other scripts fall back to Segoe UI.
