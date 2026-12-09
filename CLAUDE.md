@@ -865,6 +865,10 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   dist-store\Sastra-PDF-Store-1.6.0.msix (167 887 442 bytes, SHA-256 95209532…58335a775, Identity 1.6.0.0, has
   vendor/openjpeg), store-check passed. Submit ONE of the two (the PC one is the user's choice).
   Still to do: submit it in Partner Center with the 1.6.0 text in docs/store-listing.md.
+- **1.6.1 built on this PC on 2026-12-09** (the user: "push it, build store here"): Khmer form values whole + the form's own
+  font. dist-store\Sastra-PDF-Store-1.6.1.msix (167 891 072 bytes, SHA-256 bc274291…ef81fdf07, Identity 1.6.1.0),
+  store-check passed. Before it: forms-test 59, the Khmer box tests (9 + 4), unit 17. Its Store text (docs/store-listing.md)
+  also carries 1.6.0's lines, in case 1.6.0 was never submitted. Still to do: submit it in Partner Center.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
