@@ -10,6 +10,10 @@ const KINDS = Object.freeze(['new', 'improved', 'fixed', 'removed']);   // the w
 const N = (version, date, notes) => Object.freeze({ version, date, notes: Object.freeze(notes.map(([kind, text]) => Object.freeze({ kind, text }))) });
 
 const NOTES = Object.freeze([
+  N('1.6.0', '2026-12-09', [
+    ['improved', 'Reduce file size now makes much smaller files, as Acrobat does: pictures are saved as JPEG 2000. An 11-page scanned letter of 7.6 MB now becomes 1.2 MB (it was 2.4 MB), the same size as Acrobat\'s and just as readable. Grey scans stay grey. This works from Save as Reduced Size PDF and from the right-click menu.'],
+    ['new', 'Right-click PDFs in File Explorer → Sastra PDF → Reduce file size now asks how to save: a copy (Report_reduced.pdf), replace the original, or keep the original as Report_original.pdf and give the smaller file its name. Your choice is remembered for next time. If the PDF is open in another program or read-only, it is left as it was and the window says why.']
+  ]),
   N('1.5.0', '2026-12-08', [
     ['new', 'Fill in PDF forms, as in Acrobat: click a box and type, tick boxes, pick from lists. Tab and Shift+Tab move from box to box, even onto the next page. Forms that add up totals or format numbers do it as you type. Khmer works too.'],
     ['new', 'Save and print a filled-in form: what you typed is saved in the file, prints, and shows in Acrobat and other PDF readers. Ctrl+Z takes back one box at a time.'],

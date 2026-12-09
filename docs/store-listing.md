@@ -7,14 +7,13 @@ Copy these into Partner Center (docs/updates-setup.md section 7). Written for pe
 Paste into Partner Center › Store listings › English › "What's new in this version" (1500 characters at most). Every release
 gets its own, written from that version's entry in `app/notes.js`; replace this one each time.
 
-Version 1.5.0:
+Version 1.6.0:
 
 ```text
-New in this version:
-- Fill in PDF forms, as in Acrobat: click a box and type, tick boxes, pick from lists. Tab moves from box to box, even onto the next page.
-- Forms that add up totals or format numbers do it as you type. Khmer works too.
-- Save and print a filled-in form: what you typed is saved in the file, prints, and shows in Acrobat and other PDF readers. Ctrl+Z takes back one box at a time.
-- Highlight fields shows the boxes in light blue (required ones in red), and Clear form empties every box after asking first.
+Improved:
+- Reduce file size makes much smaller files, as Acrobat does: pictures are saved as JPEG 2000. An 11-page scanned letter of 7.6 MB now becomes 1.2 MB (it was 2.4 MB). Grey scans stay grey.
+New:
+- Right-click PDFs in File Explorer › Sastra PDF › Reduce file size now asks how to save: a copy, replace the original, or keep the original as a backup (Report_original.pdf). Your choice is remembered. A PDF that is open in another program or read-only is left as it was.
 ```
 
 ## Description
