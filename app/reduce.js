@@ -1,6 +1,7 @@
 // Sastra PDF — Reduce file size, as Acrobat's File › Save as Other › Reduced Size PDF. Pictures sharper than they need
-// to be (over 225 ppi across their page) are resampled to 150 ppi; pictures are saved as JPEG (quality 0.75, Acrobat's
-// "medium") when that is at least 10 % smaller; plain streams get Flate; page thumbnails, other programs' private data
+// to be (over 225 ppi across their page) are resampled to 150 ppi; pictures are saved as JPEG 2000 at 0.45 × the size of
+// a JPEG 0.75 (as Acrobat's "medium"; OpenJPEG, app/vendor/openjpeg) or, when that can't be made, as JPEG 0.75 — either
+// only when at least 10 % smaller; plain streams get Flate; page thumbnails, other programs' private data
 // and objects nothing uses go; object streams pack the rest. Text, fonts (Khmer too), lines, links, bookmarks, forms and
 // comments are not touched. Shared by index.html (Save ▾ › Save as Reduced Size PDF…) and task.html (File Explorer ›
 // Reduce file size), so both make the same file. Spec: docs/superpowers/specs/2026-10-20-reduce-size-design.md
@@ -8,6 +9,9 @@
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFRawStream, PDFNumber, decodePDFRawStream } = PDFLib;
   const N = n => PDFName.of(n);
   const ABOVE_PPI = 225, TO_PPI = 150, QUALITY = 0.75, MIN_BYTES = 20 * 1024, PICTURE_GAIN = 0.9, FILE_GAIN = 0.99;
+  // JPEG 2000: target size = this share of the JPEG's (measured on a 300 ppi scan: Acrobat's pictures are ~45 % of our
+  // JPEGs; at equal quality JPEG 2000 is ~40 % smaller). Pictures over JPX_MAX_PX pixels stay JPEG (encoder memory).
+  const JPX_SHARE = 0.45, JPX_MAX_PX = 40e6;
   const fail = reason => Object.assign(new Error(reason), { reason });
   const num = (dict, key) => { const v = dict.lookup(N(key)); return v instanceof PDFNumber ? v.asNumber() : undefined; };
 
@@ -149,10 +153,38 @@
     return createImageBitmap(rgba(px, p.w, p.h, p.comps), opts);
   }
 
-  async function jpegOf(bitmap){
+  function canvasOf(bitmap){
     const c = new OffscreenCanvas(bitmap.width, bitmap.height);
     c.getContext('2d', { alpha:false }).drawImage(bitmap, 0, 0); bitmap.close();
-    return new Uint8Array(await (await c.convertToBlob({ type:'image/jpeg', quality:QUALITY })).arrayBuffer());
+    return c;
+  }
+  const jpegOf = async c => new Uint8Array(await (await c.convertToBlob({ type:'image/jpeg', quality:QUALITY })).arrayBuffer());
+
+  // The JPEG 2000 encoder (OpenJPEG in WebAssembly), loaded once on first use; null when it can't load (then JPEG only).
+  let jpxLoad = null;
+  const vendor = f => new URL('vendor/openjpeg/' + f, document.baseURI).href;
+  function jpxEncoder(){
+    return jpxLoad ??= (async () => {
+      if (typeof window.OpenJPEGWASM !== 'function') await new Promise((res, rej) => {
+        const s = document.createElement('script'); s.src = vendor('openjpegwasm.js');
+        s.onload = res; s.onerror = () => rej(new Error('vendor/openjpeg/openjpegwasm.js did not load')); document.head.appendChild(s);
+      });
+      return await window.OpenJPEGWASM({ print(){}, printErr(){}, locateFile: vendor });   // its log lines go nowhere
+    })().catch(e => { console.warn('reduce: no JPEG 2000 encoder, pictures stay JPEG', e); return null; });
+  }
+
+  // the canvas's pixels as grey (1) or RGB (3) bytes → a JPEG 2000 codestream of about `target` bytes (lossy 9/7 wavelet,
+  // one quality layer, RGB through the colour transform); throws when the encoder fails
+  function jpxOf(enc, c, comps, target){
+    const { width:w, height:h } = c, d = c.getContext('2d').getImageData(0, 0, w, h).data, px = new Uint8Array(w * h * comps);
+    for (let i = 0, j = 0; i < px.length; j += 4) { px[i++] = d[j]; if (comps === 3) { px[i++] = d[j + 1]; px[i++] = d[j + 2]; } }
+    const e = new enc.J2KEncoder();
+    try {
+      e.getDecodedBuffer({ width:w, height:h, bitsPerSample:8, componentCount:comps, isSigned:false, isUsingColorTransform:comps === 3 }).set(px);
+      e.setQuality(false, 1); e.setCompressionRatio(0, Math.max(2, px.length / target));
+      e.encode();
+      return new Uint8Array(e.getEncodedBuffer());   // a copy: the view points into the encoder's memory
+    } finally { e.delete(); }
   }
 
   // a resized picture's soft mask (8-bit grey) at the same size, lossless (Flate); null = leave the picture alone
@@ -175,7 +207,8 @@
     doc.context.assign(ref, PDFRawStream.of(dict, bytes));
   }
 
-  // one picture: resample past 225 ppi to 150 ppi (on the page's long side), save as JPEG; kept only if ≥ 10 % smaller
+  // one picture: resample past 225 ppi to 150 ppi (on the page's long side), save as JPEG 2000 (else JPEG); kept only if
+  // ≥ 10 % smaller
   async function shrink(doc, ref, stream, p, long){
     const inches = long / 72, longPx = Math.max(p.w, p.h);
     let size = { w:p.w, h:p.h };
@@ -183,10 +216,17 @@
     const resized = size.w !== p.w || size.h !== p.h, sm = stream.dict.get(N('SMask'));
     let mask = null;
     if (resized && sm) { if (!(sm instanceof PDFRef) || !(mask = await maskOf(doc, sm, size))) return; }
-    const jpg = await jpegOf(await bitmapOf(stream, p, size));
-    if (jpg.length > stream.contents.length * PICTURE_GAIN) return;
-    // RGB pictures keep their own /ColorSpace (DeviceRGB or ICCBased: the values are not converted); grey ones become RGB JPEGs
-    restream(doc, ref, stream, jpg, { Width:size.w, Height:size.h, BitsPerComponent:8, Filter:'DCTDecode', ...(p.comps === 1 ? { ColorSpace:'DeviceRGB' } : {}) });
+    const c = canvasOf(await bitmapOf(stream, p, size)), jpg = await jpegOf(c);
+    let jpx = null;
+    const enc = size.w * size.h <= JPX_MAX_PX ? await jpxEncoder() : null;
+    if (enc) try { jpx = jpxOf(enc, c, p.comps, jpg.length * JPX_SHARE); } catch (e) { console.warn('reduce: JPEG 2000 failed, JPEG instead', e); }
+    c.width = c.height = 0;   // free the pixels now
+    const best = jpx && jpx.length < jpg.length ? jpx : jpg;
+    if (best.length > stream.contents.length * PICTURE_GAIN) return;
+    // RGB pictures keep their own /ColorSpace (DeviceRGB or ICCBased: the values are not converted). Grey ones stay grey in
+    // JPEG 2000 and become RGB in JPEG (Chromium writes only RGB JPEGs).
+    if (best === jpx) restream(doc, ref, stream, jpx, { Width:size.w, Height:size.h, BitsPerComponent:8, Filter:'JPXDecode' });
+    else restream(doc, ref, stream, jpg, { Width:size.w, Height:size.h, BitsPerComponent:8, Filter:'DCTDecode', ...(p.comps === 1 ? { ColorSpace:'DeviceRGB' } : {}) });
     if (mask) doc.context.assign(sm, mask);
   }
 
