@@ -7,6 +7,7 @@
   const DPI = 300, JPG_QUALITY = 0.92;
   const queue = [];
   let running = false, cancelled = false, saved = 0, problemCount = 0, closeTimer = null, sizeBefore = 0, sizeAfter = 0;
+  let replaced = 0, declined = 0;   // Reduce file size: originals replaced; batches whose "how to save" was cancelled
 
   const dirOf = p => p.replace(/[\\/][^\\/]*$/, '');
   const fileOf = p => p.split(/[\\/]/).pop();
@@ -39,11 +40,35 @@
       desk.taskFocus(); $('#bKeep').focus();
     });
   }
-  $('#bNo').onclick = () => answer?.(null); $('#bReplace').onclick = () => answer?.('replace'); $('#bKeep').onclick = () => answer?.('keep');
+  // Reduce file size: how to save, asked before any work → 'copy' | 'replace' | 'backup' | null (Cancel / Esc)
+  const MODES = ['copy', 'replace', 'backup'], MODE_KEY = 'sastra-reduce-mode';
+  let pick = null;
+  const backupName = name => Ops.baseName(name) + '_original.pdf';
+  function chooseMode(jobs) {
+    const one = jobs.length === 1;
+    let mode = 'copy'; try { const m = localStorage.getItem(MODE_KEY); if (MODES.includes(m)) mode = m; } catch {}
+    show('Reduce file size', '', 0); $('.bar').hidden = true;
+    $('#chooseMsg').textContent = one ? `${jobs[0].name} — how should the smaller file be saved?` : `${jobs.length} PDFs — how should the smaller files be saved?`;
+    $('#mCopy').textContent = one ? Reduce.reducedName(jobs[0].name) : 'Each as <name>_reduced.pdf';
+    $('#mBackup').textContent = one ? `Keep the original as ${backupName(jobs[0].name)}` : 'Keep each original as <name>_original.pdf';
+    document.querySelector(`input[name="mode"][value="${mode}"]`).checked = true;
+    return new Promise(res => {
+      $('#choose').hidden = false; $('#bCancel').hidden = true; $('#bNo').hidden = false; $('#bGo').hidden = false;
+      pick = v => {
+        pick = null; $('#choose').hidden = true; $('.bar').hidden = false; $('#bNo').hidden = true; $('#bGo').hidden = true; $('#bCancel').hidden = false;
+        if (v) try { localStorage.setItem(MODE_KEY, v); } catch {}
+        res(v);
+      };
+      desk.taskFocus(); $('#bGo').focus();
+    });
+  }
+  $('#bGo').onclick = () => pick?.(document.querySelector('input[name="mode"]:checked')?.value || 'copy');
+  $('#bNo').onclick = () => { if (pick) pick(null); else answer?.(null); }; $('#bReplace').onclick = () => answer?.('replace'); $('#bKeep').onclick = () => answer?.('keep');
   // no title bar, so Esc: answers Cancel, stops the job, or closes the finished window
   document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && pick && e.target?.name === 'mode') { e.preventDefault(); $('#bGo').click(); return; }   // Enter on an option = Reduce
     if (e.key !== 'Escape') return;
-    if (answer) answer(null); else if (running) $('#bCancel').click(); else window.close();
+    if (pick) pick(null); else if (answer) answer(null); else if (running) $('#bCancel').click(); else window.close();
   });
   desk.taskReady();
 
@@ -56,11 +81,15 @@
   function finish() {
     document.body.dataset.done = String(+(document.body.dataset.done || 0) + 1);   // finished runs (tests read it)
     $('#bCancel').hidden = true; $('#bClose').hidden = false;
-    const files = plural(saved, 'file');
+    const files = plural(saved, 'file'), what = replaced === saved && saved ? `${files} replaced` : `${files} saved`;
     if (cancelled) show('Cancelled', `${files} saved`, 1);
+    else if (declined && !saved && !problemCount) {   // only "how to save" questions, all cancelled: nothing was done
+      show('Cancelled', 'Nothing changed', 1);
+      closeTimer = setTimeout(() => window.close(), 1500);
+    }
     else if (problemCount) show('Done, with problems', `${files} saved · ${plural(problemCount, 'problem')} below`, 1);
     else {   // Reduce file size adds the sizes: "2 files saved · 18.6 MB → 4.9 MB"
-      show('Done', `${files} saved${sizeAfter ? ` · ${Ops.fmtBytes(sizeBefore)} → ${Ops.fmtBytes(sizeAfter)}` : ''}`, 1);
+      show('Done', `${what}${sizeAfter ? ` · ${Ops.fmtBytes(sizeBefore)} → ${Ops.fmtBytes(sizeAfter)}` : ''}`, 1);
       closeTimer = setTimeout(() => window.close(), 2000);
     }
     $('#bClose').focus();
@@ -112,18 +141,26 @@
     }
   }
 
-  // Reduce file size: "<name>_reduced.pdf" next to each PDF (reduce.js, as the main window's Save as Reduced Size PDF).
-  // The "already there" question first, from the names alone; then each file is reduced and written at once.
+  // Reduce file size (reduce.js, as the main window's Save as Reduced Size PDF). First how to save: a copy
+  // "<name>_reduced.pdf", replace the original, or keep the original as "<name>_original.pdf" (the smaller file takes its
+  // name). Then the "already there" question for the copy / backup names; then each file is reduced and written at once.
+  // Replace and backup go through main's swap-in: the original is untouched unless the finished file took its place.
   async function reduceBatch(paths) {
     const jobs = paths.map(p => ({ path: p, name: fileOf(p), dir: dirOf(p) }));
-    const groups = jobs.map(j => ({ dir: j.dir, names: [Reduce.reducedName(j.name)] })), q = await desk.nameClashes(groups);
-    let choice = null;
-    if (q.count) {
-      show('Some files are already there', '', 0);
-      choice = await ask(q.message, q.detail);
-      if (!choice) { problem(`Cancelled: nothing saved for ${jobs.length === 1 ? jobs[0].name : plural(jobs.length, 'PDF')}`); return; }
+    const mode = await chooseMode(jobs);
+    if (!mode) { declined++; return; }
+    let final = null;
+    if (mode !== 'replace') {
+      const nameOf = mode === 'copy' ? Reduce.reducedName : backupName;
+      const groups = jobs.map(j => ({ dir: j.dir, names: [nameOf(j.name)] })), q = await desk.nameClashes(groups);
+      let choice = null;
+      if (q.count) {
+        show('Some files are already there', '', 0);
+        choice = await ask(q.message, q.detail);
+        if (!choice) { problem(`Cancelled: nothing saved for ${jobs.length === 1 ? jobs[0].name : plural(jobs.length, 'PDF')}`); return; }
+      }
+      final = await desk.resolveNames(groups, choice);
     }
-    const final = await desk.resolveNames(groups, choice);
     for (const [k, j] of jobs.entries()) {
       if (cancelled) return;
       show(`Reducing ${j.name}`, jobs.length > 1 ? `File ${k + 1} of ${jobs.length}` : '', 0);
@@ -134,9 +171,20 @@
         if (e?.reason === 'cancelled') return;
         problem(e?.reason === 'protected' ? `${j.name}: it's password-protected` : `${j.name}: it may be damaged or not a PDF`); continue;
       }
-      if (!r.bytes) { problem(`${j.name} is already as small as it can be — no copy made`); continue; }
-      try { await desk.writeFile(join(j.dir, final[k][0]), r.bytes); saved++; sizeBefore += r.before; sizeAfter += r.after; }
-      catch (e) { problem(`${j.name}: ${why(e)}`); }
+      if (!r.bytes) { problem(`${j.name} is already as small as it can be — ${mode === 'copy' ? 'no copy made' : 'nothing changed'}`); continue; }
+      if (cancelled) return;
+      try {
+        if (mode === 'copy') await desk.writeFile(join(j.dir, final[k][0]), r.bytes);
+        else { await desk.swapIn(j.path, r.bytes, mode === 'backup' ? final[k][0] : undefined); replaced++; }
+        saved++; sizeBefore += r.before; sizeAfter += r.after;
+      } catch (e) {
+        const m = String(e?.message || e);
+        problem(mode === 'copy' ? `${j.name}: ${why(e)}`
+          : /read-only/.test(m) ? `${j.name}: it's read-only, so it wasn't changed`
+          : /EBUSY/.test(m) ? `${j.name}: it's open in another program, so it wasn't changed`
+          : /ENOENT/.test(m) ? `${j.name}: it's gone from its folder`
+          : `${j.name}: ${why(e)} — the original wasn't changed`);
+      }
     }
   }
 

@@ -43,6 +43,16 @@ button,#problems{-webkit-app-region:no-drag}
 .btn:hover:not(:disabled){background:var(--hover)}
 .btn:disabled{opacity:.5;cursor:default}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:500}
+/* Reduce file size: how to save (right-click menu) — round options in the app's own look */
+#chooseMsg{margin:0 0 6px;font-weight:500;overflow-wrap:anywhere}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:6px 8px;border-radius:6px;cursor:pointer;-webkit-app-region:no-drag}
+.opt:hover{background:var(--hover)}
+.opt>span{display:flex;flex-direction:column;min-width:0}
+.opt .muted{overflow-wrap:anywhere}
+.opt input{margin-top:2px}
+input[type=radio]{appearance:none;flex:none;width:16px;height:16px;margin:0;box-sizing:border-box;border:1.5px solid var(--muted);border-radius:50%;background:var(--chrome);cursor:pointer}
+input[type=radio]:checked{border-color:var(--accent);background:var(--accent);box-shadow:inset 0 0 0 3px var(--chrome)}
+input[type=radio]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -50,11 +60,17 @@ button,#problems{-webkit-app-region:no-drag}
   <div class="head"><img src="pdf-file.png" alt="" width="26" height="34" draggable="false"><div><div id="what">Getting ready…</div><div id="step" class="muted"></div></div></div>
   <div class="bar"><div id="fill"></div></div>
   <div id="waiting" class="muted" hidden></div>
+  <div id="choose" hidden>
+    <p id="chooseMsg"></p>
+    <label class="opt"><input type="radio" name="mode" value="copy"><span><span>Save a copy</span><span class="muted" id="mCopy"></span></span></label>
+    <label class="opt"><input type="radio" name="mode" value="replace"><span><span>Replace the original</span><span class="muted">The smaller file takes its place</span></span></label>
+    <label class="opt"><input type="radio" name="mode" value="backup"><span><span id="mBackup"></span><span class="muted">The smaller file takes its name</span></span></label>
+  </div>
   <div id="ask" hidden><p id="askMsg"></p><p id="askDetail" class="muted"></p></div>
   <ul id="problems" hidden></ul>
   <div class="foot">
     <button class="btn" id="bNo" hidden>Cancel</button><button class="btn" id="bReplace" hidden>Replace</button><button class="btn primary" id="bKeep" hidden>Keep both</button>
-    <button class="btn" id="bCancel">Cancel</button><button class="btn primary" id="bClose" hidden>Close</button>
+    <button class="btn primary" id="bGo" hidden>Reduce</button><button class="btn" id="bCancel">Cancel</button><button class="btn primary" id="bClose" hidden>Close</button>
   </div>
 </main>
 <script src="vendor/pdf-lib.min.js"></script>

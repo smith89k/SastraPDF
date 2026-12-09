@@ -58,13 +58,16 @@ async function swapIn(filePath, data, backupName) {
   const tmp = `${f}.${process.pid}.sastra-tmp`, backup = backupName && path.join(dir, backupName);
   let moved = false;
   try {
-    await fs.promises.writeFile(tmp, data);
+    await fs.promises.writeFile(tmp, data);   // fails (no permission, disk full) before anything is touched
+  } catch (e) { await fs.promises.rm(tmp, { force: true }).catch(() => {}); throw e; }
+  try {
     if (backup) { await fs.promises.rename(f, backup); moved = true; }
     await fs.promises.rename(tmp, f);
   } catch (e) {
     await fs.promises.rm(tmp, { force: true }).catch(() => {});
     if (moved) await fs.promises.rename(backup, f).catch(() => {});
-    throw e;
+    // the file was writable a moment ago, so a refused rename means another program holds it (Acrobat, a viewer)
+    throw /^(EPERM|EACCES|EBUSY)$/.test(e.code) ? fail('EBUSY', 'EBUSY: the file is open in another program') : e;
   }
 }
 
