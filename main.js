@@ -411,7 +411,9 @@ async function makeTextPdf(o) {
     width: num(o?.width, 1, 14400, 100), height: num(o?.height, 1, 14400, 20),
     fontSize: num(o?.fontSize, 0, 300, 0), padding: num(o?.padding, 0, 50, 2),
     color: (Array.isArray(o?.color) ? o.color : [0, 0, 0]).slice(0, 3).map(c => num(c, 0, 1, 0)),
-    align: [0, 1, 2].includes(o?.align) ? o.align : 0, multiline: !!o?.multiline, comb: Math.floor(num(o?.comb, 0, 1000, 0))
+    align: [0, 1, 2].includes(o?.align) ? o.align : 0, multiline: !!o?.multiline, comb: Math.floor(num(o?.comb, 0, 1000, 0)),
+    // the form's own font names (installed fonts, tried first): plain names only, never CSS
+    families: (Array.isArray(o?.families) ? o.families : []).slice(0, 4).map(f => String(f).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 64)).filter(Boolean)
   };
   const w = await textWindow();
   // the values go in as JSON, never as HTML

@@ -41,6 +41,8 @@
       return form;
     }
     form.has = true; form.objects = objects;
+    // the form's font names (form-look.js), read once per load; past 40 MB only the boxes' own font names are used
+    form.fonts = root.SastraFormLook && d.bytes?.length < 40 * 1024 * 1024 ? root.SastraFormLook.formFonts(d.bytes) : null;
     form.ids = new Set([...objects.values()].flat().map(f => f.id));
     let meta = null;
     try { meta = await d.pdf.getMetadata(); } catch {}
@@ -222,6 +224,21 @@
     return a;
   }
 
+  // Each box in the form's own font, as Acrobat shows it: the installed font of that name (Khmer OS Content…), else Arial
+  // for Latin and Noto Sans Khmer for Khmer (form-look.js). pdf.js gives every box plain sans-serif.
+  async function boxFonts(d, div, annotations) {
+    const look = root.SastraFormLook; if (!look) return;
+    let map = null; try { map = await d.form.fonts; } catch {}
+    for (const a of annotations) {
+      const name = a.defaultAppearanceData?.fontName;
+      if (!name || a.comb || (a.fieldType !== 'Tx' && a.fieldType !== 'Ch')) continue;
+      const fams = map?.get(name) || look.familyNames(name);
+      if (!fams.length) continue;
+      const el = div.querySelector(`[data-annotation-id="${CSS.escape(a.id)}"] :is(input,textarea,select)`);
+      if (el) el.style.fontFamily = look.cssStack(fams);
+    }
+  }
+
   // One layer per page element, built once per pdf.js copy: zoom only changes CSS (--scale-factor on #pages).
   async function layer(d, i, el, page, vp) {
     if (!live(d)) return;
@@ -244,6 +261,7 @@
         annotations, viewport, linkService: linkService(d), renderForms: true, annotationStorage: d.pdf.annotationStorage,
         enableScripting: !!d.form.script, hasJSActions: !!d.form.script, fieldObjects: d.form.objects, imageResourcesPath: ''
       });
+      await boxFonts(d, div, annotations);
     } catch (e) { console.warn(e); }
   }
   // The bar over the page (per document): what kind of form it is, Highlight fields, Clear form, ×.

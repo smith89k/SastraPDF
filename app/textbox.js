@@ -10,11 +10,15 @@ async function fontsReady(text) {
   try { await document.fonts.load('16px "Noto Sans Khmer"', text || 'ក'); } catch {}
   try { await document.fonts.ready; } catch {}
 }
+// The form's own font (Khmer OS Content…) when this PC has it installed, else the page's own stack (Noto Sans Khmer).
+const STACK = "'Noto Sans Khmer', 'IBM Plex Sans', 'Khmer UI', sans-serif";
 
 window.layout = async o => {
   const w = o.width * PX, h = o.height * PX, pad = o.padding * PX;
   box.textContent = '';
-  Object.assign(box.style, { width: w + 'px', height: h + 'px', color: `rgb(${o.color.map(c => Math.round(c * 255)).join(',')})` });
+  const fams = (o.families || []).map(f => `"${String(f).replace(/["\\]/g, '')}"`);
+  Object.assign(box.style, { width: w + 'px', height: h + 'px', color: `rgb(${o.color.map(c => Math.round(c * 255)).join(',')})`,
+    fontFamily: fams.length ? fams.join(', ') + ', ' + STACK : '' });
   await fontsReady(o.text);
   const inner = { w: Math.max(1, w - 2 * pad), h: Math.max(1, h - 2 * pad) };
 

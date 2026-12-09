@@ -49,9 +49,56 @@ function fontInfo(name, dict, acro) {
   if (!name) return null;
   const dr = inherited(dict, 'DR', acro), fonts = dr instanceof PDFDict ? dr.lookup(PDFName.of('Font')) : null;
   const f = fonts instanceof PDFDict ? fonts.lookup(PDFName.of(name)) : null;
-  if (!(f instanceof PDFDict)) return { subtype: 'Type1', encoding: null };   // a standard font the reader supplies
+  if (!(f instanceof PDFDict)) return { subtype: 'Type1', encoding: null, families: familyNames(name) };   // a standard font the reader supplies
   const sub = f.lookup(PDFName.of('Subtype')), enc = f.lookup(PDFName.of('Encoding'));
-  return { subtype: sub ? sub.asString().slice(1) : 'Type1', encoding: enc instanceof PDFName ? enc.asString().slice(1) : enc ? 'Differences' : null };
+  return { subtype: sub ? sub.asString().slice(1) : 'Type1', encoding: enc instanceof PDFName ? enc.asString().slice(1) : enc ? 'Differences' : null,
+    families: familiesOf(f, name) };
+}
+
+/* ---------- the form's own font, on screen and in our look ---------- */
+// A box asks for a font by name (Khmer OS Content on the Cambodian tax forms). The copy inside the PDF can't be used to
+// type with: it is cut down to the letters already drawn, or has no rules for stacking Khmer letters. So the box uses
+// the font of that name installed on this PC, as Acrobat does; a PC without it gets Arial for Latin and Noto Sans Khmer
+// for Khmer. Acrobat's short names (Helv, TiRo…) and the standard 14 fonts are left to Arial, as before.
+const SHORT = /^(helv|hebo|heob|hebi|heit|cour|cobo|coit|cobi|tiro|tibo|tiit|tibi|symb|zadb)$/i;
+const STANDARD = /^(helvetica|times|courier|symbol|zapfdingbats|arial)/i;
+function familyNames(...names) {
+  const out = [];
+  for (let n of names) {
+    if (typeof n !== 'string') continue;
+    n = n.replace(/^[A-Z]{6}\+/, '').replace(/[,-](regular|roman|book|normal)$/i, '').replace(/["\\\u0000-\u001f]/g, '').trim();
+    if (!n || SHORT.test(n) || STANDARD.test(n.replace(/[\s,_-]/g, ''))) continue;
+    // "KhmerOSContent" → also "Khmer OS Content", the name Windows lists the font under
+    const spaced = n.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+    for (const v of [n, spaced]) if (!out.some(o => o.toLowerCase() === v.toLowerCase())) out.push(v);
+  }
+  return out;
+}
+// A font dictionary (pdf-lib) → its family names: the descriptor's /FontFamily first, then /BaseFont, then the DR key.
+function familiesOf(f, key) {
+  const { PDFName, PDFDict, PDFArray } = PDFLib;
+  const nameOf = o => (o instanceof PDFName ? o.decodeText() : null);
+  let desc = f.lookup(PDFName.of('FontDescriptor'));
+  const kids = f.lookup(PDFName.of('DescendantFonts'));
+  if (!(desc instanceof PDFDict) && kids instanceof PDFArray) desc = kids.lookup(0)?.lookup?.(PDFName.of('FontDescriptor'));
+  const fam = desc instanceof PDFDict ? str(desc.lookup(PDFName.of('FontFamily'))) : null;
+  return familyNames(fam, nameOf(f.lookup(PDFName.of('BaseFont'))), key);
+}
+const FALLBACK = 'Arial, "Noto Sans Khmer", "Khmer UI", sans-serif';
+const cssStack = families => [...(families || []).map(f => `"${f}"`), FALLBACK].join(', ');
+// bytes → Map of the AcroForm's font names (its /DR keys) → family names. Empty when pdf-lib can't read the file.
+async function formFonts(bytes) {
+  const { PDFDocument, PDFName, PDFDict } = PDFLib, out = new Map();
+  try {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
+    const acro = doc.catalog.lookup(PDFName.of('AcroForm')), dr = acro instanceof PDFDict ? acro.lookup(PDFName.of('DR')) : null;
+    const fonts = dr instanceof PDFDict ? dr.lookup(PDFName.of('Font')) : null;
+    if (fonts instanceof PDFDict) for (const k of fonts.keys()) {
+      const f = fonts.lookup(k), key = k.decodeText();
+      out.set(key, f instanceof PDFDict ? familiesOf(f, key) : familyNames(key));
+    }
+  } catch (e) { console.warn('form fonts:', e); }
+  return out;
 }
 const nums = a => (a && a.asArray ? a.asArray().map(n => (n.asNumber ? n.asNumber() : 0)) : null);
 function colour(a) {
@@ -84,14 +131,16 @@ async function drawLooks(bytes, textPdf) {
       const da = parseDA(str(w.dict.lookup(PDFName.of('DA'))) ?? str(inherited(fdict, 'DA', acro)));
       // pdf.js left it with no look at all (a form that came with NeedAppearances true): drawn here too, Latin or not
       const noLook = !w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'));
-      if (!noLook && !needsOwnLook(text, fontInfo(da.font, w.dict.lookup(PDFName.of('DR')) ? w.dict : fdict, acro))) continue;
+      const fi = fontInfo(da.font, w.dict.lookup(PDFName.of('DR')) ? w.dict : fdict, acro);
+      if (!noLook && !needsOwnLook(text, fi)) continue;
       const r = w.getRectangle(), mk = w.getAppearanceCharacteristics(), rot = ((mk?.getRotation() || 0) % 360 + 360) % 360;
       const bw = w.getBorderStyle()?.getWidth() ?? 1, side = rot % 180 !== 0;
       const q = inherited(w.dict, 'Q', acro);
       const style = {
         text, width: side ? r.height : r.width, height: side ? r.width : r.height, fontSize: da.size, color: da.color,
         align: q instanceof PDFNumber ? q.asNumber() : 0, multiline: field.isMultiline(),
-        comb: field.isCombed() ? field.getMaxLength() || 0 : 0, padding: (mk?.getBorderColor() ? bw : 0) + 2
+        comb: field.isCombed() ? field.getMaxLength() || 0 : 0, padding: (mk?.getBorderColor() ? bw : 0) + 2,
+        families: fi?.families || []
       };
       const key = hash(JSON.stringify(style));
       const cur = w.dict.lookup(PDFName.of('AP'))?.lookup?.(PDFName.of('N'));
@@ -137,5 +186,5 @@ async function drawLooks(bytes, textPdf) {
   return doc.save({ updateFieldAppearances: false });
 }
 
-root.SastraFormLook = { needsOwnLook, fix, parseDA };
+root.SastraFormLook = { needsOwnLook, fix, parseDA, familyNames, cssStack, formFonts };
 })();
