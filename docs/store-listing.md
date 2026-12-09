@@ -7,6 +7,18 @@ Copy these into Partner Center (docs/updates-setup.md section 7). Written for pe
 Paste into Partner Center › Store listings › English › "What's new in this version" (1500 characters at most). Every release
 gets its own, written from that version's entry in `app/notes.js`; replace this one each time.
 
+Version 1.6.1 (it keeps 1.6.0's lines: if 1.6.0 never reached the Store, people come straight from 1.5.0):
+
+```text
+Fixed:
+- Khmer in PDF forms shows correctly: words already filled in no longer break apart with stray gaps.
+Improved:
+- Form boxes use the form's own font, as Acrobat does (for example Khmer OS Content on Cambodian tax forms), on screen, when saved and when printed, when that font is installed on your PC. Without it, Khmer still shows cleanly.
+- Reduce file size makes much smaller files, as Acrobat does: pictures are saved as JPEG 2000. An 11-page scanned letter of 7.6 MB now becomes 1.2 MB (it was 2.4 MB). Grey scans stay grey.
+New:
+- Right-click PDFs in File Explorer › Sastra PDF › Reduce file size now asks how to save: a copy, replace the original, or keep the original as a backup (Report_original.pdf). Your choice is remembered. A PDF that is open in another program or read-only is left as it was.
+```
+
 Version 1.6.0:
 
 ```text

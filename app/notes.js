@@ -10,6 +10,10 @@ const KINDS = Object.freeze(['new', 'improved', 'fixed', 'removed']);   // the w
 const N = (version, date, notes) => Object.freeze({ version, date, notes: Object.freeze(notes.map(([kind, text]) => Object.freeze({ kind, text }))) });
 
 const NOTES = Object.freeze([
+  N('1.6.1', '2026-12-09', [
+    ['fixed', 'Khmer in PDF forms shows correctly: words already filled in no longer break apart with stray gaps (ខេត្តព្រះសីហនុ, not ខេត្ តព្ រះសីហនុ).'],
+    ['improved', 'Form boxes use the form\'s own font, as Acrobat does — for example Khmer OS Content on Cambodian tax forms — on screen, when saved and when printed, as long as that font is installed on your PC. Without it, Khmer still shows cleanly in Sastra\'s own Khmer font.']
+  ]),
   N('1.6.0', '2026-12-09', [
     ['improved', 'Reduce file size now makes much smaller files, as Acrobat does: pictures are saved as JPEG 2000. An 11-page scanned letter of 7.6 MB now becomes 1.2 MB (it was 2.4 MB), the same size as Acrobat\'s and just as readable. Grey scans stay grey. This works from Save as Reduced Size PDF and from the right-click menu.'],
     ['new', 'Right-click PDFs in File Explorer → Sastra PDF → Reduce file size now asks how to save: a copy (Report_reduced.pdf), replace the original, or keep the original as Report_original.pdf and give the smaller file its name. Your choice is remembered for next time. If the PDF is open in another program or read-only, it is left as it was and the window says why.']
