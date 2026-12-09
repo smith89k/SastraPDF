@@ -211,6 +211,17 @@
     };
   }
 
+  // pdf.js shows a text box's value as read back from the box's saved look (so "6000000" keeps the form's "6,000,000").
+  // Read back from a drawn look, Khmer (and other scripts that stack letters) breaks: a space wherever a sign under a
+  // letter was placed — "ខេត្ តព្ រះ" for "ខេត្តព្រះ" — and letters can come back out of order. Those boxes show the value.
+  const STACKED = /[ऀ-෿฀-໿က-႟ក-៿᧠-᧿ꧠ-꧿ꩠ-ꩿ]/;
+  function trueText(a) {
+    if (!Array.isArray(a.textContent) || typeof a.fieldValue !== 'string' || !a.fieldValue) return a;
+    const read = a.textContent.join('\n'), bare = s => s.replace(/\s+/g, '');
+    if (STACKED.test(a.fieldValue) || bare(read) === bare(a.fieldValue)) a.textContent = null;
+    return a;
+  }
+
   // One layer per page element, built once per pdf.js copy: zoom only changes CSS (--scale-factor on #pages).
   async function layer(d, i, el, page, vp) {
     if (!live(d)) return;
@@ -223,7 +234,7 @@
     if (c) c.after(div); else el.prepend(div);
     watch(d, div);
     try {
-      const annotations = (await page.getAnnotations({ intent: 'display' })).filter(a => a.annotationType === WIDGET);
+      const annotations = (await page.getAnnotations({ intent: 'display' })).filter(a => a.annotationType === WIDGET).map(trueText);
       if (!div.isConnected || d.pdf !== div._pdf) return;
       holdReset(d, div, new Set(annotations.filter(a => a.resetForm).map(a => a.id)));
       const viewport = vp || page.getViewport({ scale: 1 });

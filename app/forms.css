@@ -21,7 +21,7 @@
 .annotationLayer .textWidgetAnnotation :is(input,textarea),
 .annotationLayer .choiceWidgetAnnotation select,
 .annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input{
-  background:transparent;border:2px solid transparent;box-sizing:border-box;font:calc(9px * var(--total-scale-factor)) sans-serif;
+  background:transparent;border:2px solid transparent;box-sizing:border-box;font:calc(9px * var(--total-scale-factor)) Arial,"Noto Sans Khmer","Khmer UI",sans-serif;
   height:100%;margin:0;vertical-align:top;width:100%;color:#000;user-select:text}
 .annotationLayer .textWidgetAnnotation :is(input,textarea){cursor:text}
 .annotationLayer .choiceWidgetAnnotation select,.annotationLayer .buttonWidgetAnnotation:is(.checkBox,.radioButton) input{cursor:pointer}
