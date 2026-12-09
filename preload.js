@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('sastra', {
   makeDir: dir => ipcRenderer.invoke('make-dir', dir),
   nameClashes: groups => ipcRenderer.invoke('name-clashes', groups),
   resolveNames: (groups, choice) => ipcRenderer.invoke('resolve-names', groups, choice),
+  swapIn: (filePath, data, backupName) => ipcRenderer.invoke('swap-in', { filePath, data, backupName }),
   taskReady: () => ipcRenderer.send('task-ready'),
   taskSize: height => ipcRenderer.send('task-size', height),
   taskFocus: () => ipcRenderer.send('task-focus'),

@@ -261,6 +261,13 @@ ipcMain.handle('write-file', async (_e, { filePath, data }) => {
   return filePath;
 });
 
+// Right-click Reduce file size: the smaller file replaces the original, or the original is kept as backupName (task window only)
+ipcMain.handle('swap-in', async (e, { filePath, data, backupName }) => {
+  if (!taskWin || e.sender !== taskWin.webContents) throw new Error('not allowed');
+  await menu.swapIn(filePath, Buffer.from(data), backupName || undefined);
+  return filePath;
+});
+
 // A folder from the page: a bare drive ("E:", the folder of E:\Report.pdf) becomes "E:\" (path.isAbsolute says no to "E:")
 const folderFrom = d => typeof d === 'string' && /^[a-z]:$/i.test(d) ? d + '\\' : d;
 ipcMain.handle('save-dialog', async (_e, { defaultName, data, kind, dir: pageDir }) => {

@@ -42,6 +42,32 @@ function readTaskList(file, tempDir = LIST_DIR()) {
   }).sort((a, b) => collator.compare(path.basename(a), path.basename(b)) || collator.compare(a, b));
 }
 
+/* ---------- Reduce file size: the smaller file takes the original's place ---------- */
+// Replace (no backupName) or keep the original as <dir>\<backupName>. The new bytes are written first to a temporary
+// file in the same folder, so the moves are renames on one drive; any failure undoes what was done and throws the
+// error (EPERM read-only, EBUSY/EPERM held open by another program, ENOENT gone). The original is never lost.
+// A backupName that already exists is overwritten (the task window asked: Replace / Keep both).
+async function swapIn(filePath, data, backupName) {
+  const f = path.resolve(String(filePath)), dir = path.dirname(f);
+  const fail = (code, msg) => Object.assign(new Error(msg), { code });
+  if (backupName !== undefined && (typeof backupName !== 'string' || !backupName.trim() || /[\\/:]/.test(backupName) || /^\.+$/.test(backupName)))
+    throw fail('EINVAL', 'not a file name: ' + backupName);
+  const st = await fs.promises.stat(f);
+  if (!st.isFile()) throw fail('EISDIR', 'not a file');
+  if (!(st.mode & 0o200)) throw fail('EPERM', 'the file is read-only');
+  const tmp = `${f}.${process.pid}.sastra-tmp`, backup = backupName && path.join(dir, backupName);
+  let moved = false;
+  try {
+    await fs.promises.writeFile(tmp, data);
+    if (backup) { await fs.promises.rename(f, backup); moved = true; }
+    await fs.promises.rename(tmp, f);
+  } catch (e) {
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    if (moved) await fs.promises.rename(backup, f).catch(() => {});
+    throw e;
+  }
+}
+
 /* ---------- helpers ---------- */
 const run = (exe, args) => spawnSync(exe, args, { encoding: 'utf8', windowsHide: true });
 const reg = (...args) => run('reg.exe', args);
@@ -175,6 +201,6 @@ function runCommand(cmd, o) {
 }
 
 module.exports = {
-  CLSID, PKG, PKG_VERSION, TASKS, EXTS, parseTaskArgs, readTaskList, registerClassic, unregisterClassic, classicRegistered,
+  CLSID, PKG, PKG_VERSION, TASKS, EXTS, parseTaskArgs, readTaskList, swapIn, registerClassic, unregisterClassic, classicRegistered,
   readState, writeState, clearState, windowsBuild, oldDir, cleanOld, release, runCommand, packageWorks, repairNeeded
 };
