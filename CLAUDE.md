@@ -32,8 +32,17 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
                        applied by the drawing matrix), PNG lossless, BMP/GIF/WebP via createImageBitmap → PNG;
                        page = the picture's own size (dpi from JFIF/EXIF/pHYs/BMP header, else 96; max 14 400 pt)
     app/reduce.js      `window.SastraReduce` (main window + task window): Reduce file size as Acrobat's — pictures over
-                       225 ppi → 150 ppi, JPEG 0.75 when ≥ 10 % smaller; RGB pictures keep their colour space
-                       (DeviceRGB or ICCBased), DeviceGray ones become RGB JPEG, ICCBased grey and /ColorTransform 0
+                       225 ppi → 150 ppi, then (since 2026-12-09, the user: "do jpeg 2000 like acrobat") JPEG 2000
+                       (/JPXDecode, raw codestream) at `JPX_SHARE` 0.45 × the size of a JPEG 0.75 of the same pixels,
+                       else that JPEG (encoder can't load, fails, or picture over 40 MP), kept when ≥ 10 % smaller.
+                       Encoder: OpenJPEG in WebAssembly from @cornerstonejs/codec-openjpeg 1.3.6 (devDependency;
+                       copy-vendor.js → app/vendor/openjpeg/, 430 KB; loaded once on first use, its log lines silenced;
+                       API: setQuality(false, 1) = lossy, one layer, then setCompressionRatio(0, raw / target) — with 0
+                       layers the ratio is ignored and it comes out near-lossless). On the user's 11-page scan
+                       (a letter): 7.6 MB → 1.24 MB (Acrobat 1.23 MB; JPEG-only 2.4 MB), mean PSNR 31.8 dB vs
+                       Acrobat's 28.4; thin coloured pen lines fade towards grey, as in Acrobat's. pdf-lib already
+                       writes %PDF-1.7, so no header change for /JPXDecode (1.5). RGB pictures keep their colour space
+                       (DeviceRGB or ICCBased), DeviceGray ones stay grey in JPEG 2000 (RGB in the JPEG fallback), ICCBased grey and /ColorTransform 0
                        ones are left alone; a JPEG's own EXIF + ICC segments are zeroed before decoding (as pdf.js
                        does: Electron 44's createImageBitmap turns EXIF-tagged JPEGs even with imageOrientation:
                        'none'); soft masks resized with their picture, kept Flate; CMYK/Indexed/JPX/JBIG2/CCITT/
@@ -466,7 +475,7 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   links to smith89k.com / LinkedIn / GitHub smith89k) and open-source credits. The author
   asked to keep it short: no employer, career history, education, town or project list.
   Credits list every open-source part that ships, with its version: pdf.js, pdf-lib, pako,
-  Electron, electron-updater, IBM Plex, Noto Sans Khmer (fonts: no version; files packaged by Fontsource), plus
+  Electron, electron-updater, the OpenJPEG encoder (Reduce's JPEG 2000), IBM Plex, Noto Sans Khmer (fonts: no version; files packaged by Fontsource), plus
   a note for the parts bundled inside them (electron-updater's 15 helpers with their licences — MIT, ISC, Python-2.0,
   Blue Oak; pdf.js's OpenJPEG, PDFium JBIG2 + Foxit fonts, qcms, QuickJS (forms' own scripts),
   Adobe CMaps, Liberation Sans; pdf-lib's UPNG and tslib; Electron's Chromium/Node.js/FFmpeg
@@ -833,6 +842,11 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   session's scratchpad `t\` (…\079034147159\scratchpad\t): unit/swap.test.js 9, reduce-replace-test.js 35 (make-pdfs.py
   makes pdfs\big.pdf / small.pdf with Python Pillow). Reaches users with the next Store release (no DLL or manifest change).
   At release: What's new entry and the Store's "What's new in this version".
+- **Reduce file size with JPEG 2000 (2026-12-09, on main, not pushed)**: see app/reduce.js above; spec/plan
+  2026-12-09-reduce-jpeg2000*. Tests in the same scratchpad: reduce-jpx-test.js 10 (the user's letter, put in docs/ —
+  never commit it; grey.pdf stays DeviceGray; encoder blocked → JPEG), reduce-replace-test.js 36 (the right-click copy is
+  /JPXDecode). compare.py (PyMuPDF) gives per-page PSNR against the original. At release: What's new entry (smaller
+  reduced files, like Acrobat) and the About credit is already in.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
