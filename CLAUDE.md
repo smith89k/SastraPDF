@@ -851,6 +851,9 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   build / publish all passed): JPEG 2000 Reduce + right-click Reduce replace/backup. GitHub release v1.6.0 has
   Sastra-PDF-Store-1.6.0.msix (167 888 039 bytes, SHA-256 851d3599…5f840a2f). Before the push the user's scan's file name
   was scrubbed from the 10 unpushed commits (filter-branch). Not run before it: the older suites (forms, print…).
+  Then, the same day, the user: "build store package 1.6.0 here no github action" → built on this PC:
+  dist-store\Sastra-PDF-Store-1.6.0.msix (167 887 442 bytes, SHA-256 95209532…58335a775, Identity 1.6.0.0, has
+  vendor/openjpeg), store-check passed. Submit ONE of the two (the PC one is the user's choice).
   Still to do: submit it in Partner Center with the 1.6.0 text in docs/store-listing.md.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
