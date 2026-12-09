@@ -62,7 +62,8 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
                        AppxManifest.xml + Assets/ (unsigned sparse package for the Windows 11 first menu).
                        Built by scripts/build-explorer-menu.js into explorer-menu/out/ (gitignored)
     explorer-menu.js   Main-process module with no Electron in it: registers/unregisters the menu
-                       (installer hooks) and parses/reads menu jobs (`parseTaskArgs`, `readTaskList`)
+                       (installer hooks) and parses/reads menu jobs (`parseTaskArgs`, `readTaskList`); `swapIn` puts a
+                       reduced file in the original's place (temp file in the same folder, then renames; undone on failure)
     build/installer.nsh  electron-builder `nsis.include`: customInstall / customUnInstall call
                        `Sastra PDF.exe --explorer-menu=install|uninstall|release`
     app/vendor/        pdf.min.mjs, pdf.worker.min.mjs, pdf-lib.min.js, and
@@ -409,8 +410,14 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   2026-10-17-explorer-images-design.md). Right-click PDFs and/or pictures (.jpg .jpeg .jfif .png .bmp .gif .webp
   — `EXTS` in explorer-menu.js = the manifest's ItemTypes = menu.cpp's list; the build script checks) →
   Sastra PDF ▸ Make PDF (exactly 1 picture) / Combine N files (2+ files, any mix) / Split here / Split to
-  "name\" / Images here (JPG) / Images to "name\" (JPG) / Reduce file size (since 2026-10-20: `<name>_reduced.pdf` next
-  to each PDF, task `reduce`, `reduceBatch` in task.js; DLL-only change, no manifest or package version change) (Split,
+  "name\" / Images here (JPG) / Images to "name\" (JPG) / Reduce file size (since 2026-10-20, task `reduce`, `reduceBatch` in
+  task.js; DLL-only change, no manifest or package version change. Since 2026-12-09 (the user: "option replace or rename
+  original"; spec/plan 2026-12-09-reduce-replace*) the task window first asks how to save — round options Save a copy
+  (`<name>_reduced.pdf`) / Replace the original / Keep the original as `<name>_original.pdf` (the smaller file takes its
+  name), Cancel / Reduce, Enter / Esc; the last choice is kept in localStorage `sastra-reduce-mode`. Replace and backup go
+  through main's `swap-in` (task window only) → explorer-menu.js `swapIn`: the original is untouched unless the finished
+  file took its place; read-only or held open by another program (Acrobat) → a problem line, nothing changed. Backup
+  names go through the "already there" question. The main window's Save as Reduced Size PDF is unchanged) (Split,
   Images and Reduce only for the PDFs in the selection; they act on the PDFs only). Make PDF = task `combine` with the one picture. The DLL (CLSID {47a2af3d-bd25-4ebd-949f-d0e6b6bd5004}) gets ALL selected items
   in one Invoke, writes them to `%TEMP%\Sastra PDF\menu-*.txt` (UTF-8, a line each) and starts
   `Sastra PDF.exe --sastra-task=<combine|split-here|split-folder|images-here|images-folder|reduce> --sastra-list=<file>`
@@ -822,6 +829,10 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   (167 738 986 bytes, SHA-256 6e02dcd5…0aeb1e, Identity Version 1.5.0.0), store-check passed. Before it: forms-test 59,
   unit/form-look 13 (the older suites are not on this PC). Still to do: submit it in Partner Center with the 1.5.0 text in
   docs/store-listing.md.
+- **Right-click Reduce: replace or keep a backup (2026-12-09, on main, not pushed)**: see "Explorer menu". Tests in this
+  session's scratchpad `t\` (…9034147159\scratchpad	): unit/swap.test.js 9, reduce-replace-test.js 35 (make-pdfs.py
+  makes pdfsig.pdf / small.pdf with Python Pillow). Reaches users with the next Store release (no DLL or manifest change).
+  At release: What's new entry and the Store's "What's new in this version".
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
