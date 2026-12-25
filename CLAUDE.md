@@ -897,8 +897,10 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
 - **1.7.0 built on this PC on 2026-12-25** (the user: "push it, build store package here"): tabs in their own windows, pages and
   Combine across windows. dist-store\Sastra-PDF-Store-1.7.0.msix (167 903 815 bytes, SHA-256 3fd7cf1e…0e8c39d9, Identity 1.7.0.0),
   store-check passed; the packaged app passed move 37, safe 12, pages 21, close 19. The Store had 1.6.1 live that day (asked
-  displaycatalog.mp.microsoft.com/v7.0/products/9P768LL4RTVP, which names the package's version). Still to do: submit it in
-  Partner Center with the 1.7.0 text in docs/store-listing.md.
+  displaycatalog.mp.microsoft.com/v7.0/products/9P768LL4RTVP, which names the package's version). **Submitted to the Store on
+  2026-12-25** (Submission 7, seen "Update in certification"; it publishes as soon as it passes): Claude in Chrome started the
+  update and put in the What's new text, the user dragged the .msix in (the browser tool uploads 10 MB at most) and submitted.
+  Only What's new changed there: the two feature lines edited in docs/store-listing.md that day are not in Partner Center yet.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
