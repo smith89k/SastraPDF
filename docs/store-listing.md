@@ -7,6 +7,20 @@ Copy these into Partner Center (docs/updates-setup.md section 7). Written for pe
 Paste into Partner Center › Store listings › English › "What's new in this version" (1500 characters at most). Every release
 gets its own, written from that version's entry in `app/notes.js`; replace this one each time.
 
+Version 1.7.0 (the Store had 1.6.1 on 2026-12-25):
+
+```text
+New:
+- Give a PDF its own window, as in Acrobat: drag its tab down onto the page or out of Sastra PDF, or right-click the tab › Move to new window. Unsaved changes, drawings, form boxes, undo steps, page and zoom all go with it.
+- Put it back any time: drag the tab onto another window's tab row, or right-click the tab › Move to the window with….
+- Drag tabs left or right to change their order.
+- Drag pages from one window to another. They are copied, so the first file keeps its pages.
+- Combine files that are open in different windows: the Combine list now shows them all.
+Improved:
+- With several windows, the X closes only that window. Exit in the menu closes them all, and asks about unsaved files first.
+- Opening a PDF that is already open in another window brings that window to the front.
+```
+
 Version 1.6.1 (it keeps 1.6.0's lines: if 1.6.0 never reached the Store, people come straight from 1.5.0):
 
 ```text
@@ -38,8 +52,8 @@ Your files stay on your computer. Sastra PDF has no account, no ads and sends no
 
 ## Features
 
-- Open many PDFs as tabs; zoom, hand tool, full-window and presentation views
-- Organize pages: move, rotate, crop, delete, insert files and pictures, drag pages between files
+- Open many PDFs as tabs, or give a tab its own window; zoom, hand tool, full-window and presentation views
+- Organize pages: move, rotate, crop, delete, insert files and pictures, drag pages between files and windows
 - Combine and split PDFs; save pages as JPG or PNG pictures
 - Print with a preview: poster, several pages per sheet, booklets, both sides
 - Right-click PDFs and pictures in File Explorer: Make PDF, Combine, Split, Save as images

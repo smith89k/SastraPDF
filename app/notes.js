@@ -10,6 +10,15 @@ const KINDS = Object.freeze(['new', 'improved', 'fixed', 'removed']);   // the w
 const N = (version, date, notes) => Object.freeze({ version, date, notes: Object.freeze(notes.map(([kind, text]) => Object.freeze({ kind, text }))) });
 
 const NOTES = Object.freeze([
+  N('1.7.0', '2026-12-25', [
+    ['new', 'Give a PDF its own window, as in Acrobat: drag its tab down onto the page or out of Sastra PDF and let go, or right-click the tab › Move to new window. Unsaved changes, drawings, form boxes, undo steps, page and zoom all go with it.'],
+    ['new', 'Put it back any time: drag the tab onto another Sastra PDF window\'s tab row, and a red line shows where it lands. Or right-click the tab › Move to the window with….'],
+    ['new', 'Drag tabs left or right to change their order.'],
+    ['new', 'Drag pages from one window to another. They are copied, so the first file keeps its pages.'],
+    ['new', 'Combine files that are open in different windows: the Combine list now shows them all, marked "other window".'],
+    ['improved', 'With several windows, the X closes only that window. ☰ › File › Exit closes them all, and asks about unsaved files first.'],
+    ['improved', 'Opening a PDF that is already open in another window brings that window to the front.']
+  ]),
   N('1.6.1', '2026-12-09', [
     ['fixed', 'Khmer in PDF forms shows correctly: words already filled in no longer break apart with stray gaps (ខេត្តព្រះសីហនុ, not ខេត្ តព្ រះសីហនុ).'],
     ['improved', 'Form boxes use the form\'s own font, as Acrobat does — for example Khmer OS Content on Cambodian tax forms — on screen, when saved and when printed, as long as that font is installed on your PC. Without it, Khmer still shows cleanly in Sastra\'s own Khmer font.']

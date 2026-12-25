@@ -36,13 +36,13 @@ The name comes from **សាស្ត្រា** (*sastra*), the traditional Khm
 ## Features
 
 **Organize pages**
-- Open many PDFs at once, each in its own tab
+- Open many PDFs at once, each in its own tab — drag a tab out to give it its own window, and back again
 - Page thumbnails: select, reorder by dragging, or drag pages into another file to copy them
 - Rotate, delete, extract and insert pages, with full Undo / Redo
 - Drop PDFs or pictures straight into the page list to insert them where you let go
 
 **Combine and split**
-- Combine PDFs and pictures (JPG, PNG, BMP, GIF, WebP) into one file
+- Combine PDFs and pictures (JPG, PNG, BMP, GIF, WebP) into one file, also from different windows
 - Split every N pages, by page ranges, or one file per page — into new tabs or a folder
 
 **Crop and mark up**
