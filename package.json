@@ -41,6 +41,7 @@
       "updater.js",
       "store.js",
       "store-update.js",
+      "windows.js",
       "update-config.json",
       "app/**/*",
       "build/icon.png",

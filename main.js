@@ -1,5 +1,5 @@
 // Sastra PDF — Electron main process
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeTheme, screen } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs/promises');
@@ -9,13 +9,17 @@ const menu = require('./explorer-menu');
 const updates = require('./updater');
 const store = require('./store');
 const storeUpdates = require('./store-update');
+const { createWindows, placeWindow } = require('./windows');
 
 const APP_NAME = 'Sastra PDF';
 // Window title: "Sastra PDF v1.0.0", plus " (dev)" when run from source (pnpm start / run.bat).
 const APP_TITLE = `${APP_NAME} v${app.getVersion()}${app.isPackaged ? '' : ' (dev)'}`;
-let win = null;
-let pendingPaths = [];      // PDFs passed before the window was ready
-let allowClose = false;
+// The main windows, used last first: usually one, more when a tab was given its own (windows.js). Each page's request is
+// answered for the window that asked; files from Explorer and menu commands without a window go to the front one.
+const W = createWindows({ send: (w, channel, data) => { if (!w.isDestroyed()) w.webContents.send(channel, data); } });
+const windowOf = e => W.of(BrowserWindow.fromWebContents(e.sender));   // the main window's entry; null for the task window
+const frontWin = () => W.front()?.win || null;
+let allowClose = false;     // an update is being installed: every window closes without asking
 let up = null;              // automatic updates (updater.js), only in the installed app
 let storeUp = null;         // the Store copy's update state (store-update.js), started when its window first asks
 
@@ -40,16 +44,17 @@ if (menuCmd) {
   }) : 2);   // 2: only the installed app can register the menu
 }
 
-// Only one Sastra window; a second launch ("Open with") hands its files to the first.
+// Only one Sastra PDF runs; a second launch ("Open with") hands its files to it.
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   app.on('second-instance', (_e, argv) => {
     if (handleTask(argv)) return;
     const files = pdfArgs(argv);
     if (files.length) remember('open', path.dirname(files[0]));   // opened from Explorer: the next Open starts there
-    if (!win) { pendingPaths = files; createWindow(); return; }   // only the task window was open
-    bringUp(win);
-    if (files.length) win.webContents.send('open-paths', files);
+    if (!W.front()) { createWindow({ paths: files }); return; }   // only the task window was open
+    const entry = W.holder(files) || W.front();   // already open in one of the windows: that one
+    bringUp(entry.win);
+    if (files.length) sendTo(entry, 'open-paths', files);
   });
 }
 
@@ -71,12 +76,15 @@ function bringUp(w) {
 const BAR_H = 44;   // the logo row without its 1 px bottom line (app/index.html .menubar)
 const BAR_COLORS = { light: { color: '#efece8', symbolColor: '#23201c' }, dark: { color: '#1f1d1b', symbolColor: '#ece8e2' } };
 const barColors = () => BAR_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'];
-function paintBar() { if (win) win.setTitleBarOverlay(barColors()); }
+function paintBar() { for (const { win } of W.all()) win.setTitleBarOverlay(barColors()); }
 
-function createWindow() {
+// bounds: a tab's own window (placeWindow), else the usual maximized one → its entry (windows.js), plus
+// loaded / closed (promises) and isLoaded: only a loaded page can be sent anything
+function createWindow({ paths = [], bounds = null } = {}) {
   allowClose = false;   // a window opened again later must ask again
-  win = new BrowserWindow({
-    width: 1400, height: 900, minWidth: 720, minHeight: 480,
+  const id = W.newId();
+  const win = new BrowserWindow({
+    width: 1400, height: 900, ...bounds, minWidth: 720, minHeight: 480,
     title: APP_TITLE,
     icon: path.join(__dirname, 'build', 'icon.png'),
     backgroundColor: '#efece8',
@@ -88,10 +96,14 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
-      additionalArguments: ['--sastra-title=' + APP_TITLE]   // read by preload.js
+      additionalArguments: ['--sastra-title=' + APP_TITLE, '--sastra-win=' + id, ...(bounds ? ['--sastra-extra'] : [])]   // read by preload.js
     }
   });
-  win.once('ready-to-show', () => { win.maximize(); bringUp(win); });
+  const entry = W.add(win, { id, paths, extra: !!bounds });
+  entry.loaded = new Promise(res => win.webContents.once('did-finish-load', () => { entry.isLoaded = true; res(); }));
+  entry.closed = new Promise(res => win.once('closed', res));
+  win.on('focus', () => W.touched(entry));
+  win.once('ready-to-show', () => { if (!bounds) win.maximize(); bringUp(win); });
   win.loadFile(path.join(__dirname, 'app', 'index.html'));
 
   // Links in documents open in the normal browser, never inside the app.
@@ -101,19 +113,35 @@ function createWindow() {
   win.on('enter-full-screen', () => win.webContents.send('full-screen', true));
   win.on('leave-full-screen', () => win.webContents.send('full-screen', false));
 
-  // Ask the page about unsaved changes before closing.
+  // Ask the page about unsaved changes before closing (not one that never loaded or crashed: it couldn't answer).
   win.on('close', e => {
-    if (allowClose) return;
+    if (allowClose || entry.allowClose || !entry.isLoaded || win.webContents.isCrashed()) return;
     e.preventDefault();
-    // the page asks in its own dialog (unsaved changes), so it must be visible — e.g. closed from the taskbar
-    if (win.isMinimized()) win.restore();
-    win.focus();
-    win.webContents.send('close-request');
+    askClose(entry, false).then(ok => { if (ok) closeNow(entry); });
   });
-  win.on('closed', () => { win = null; closeTextWindow(); });   // the hidden text window must not keep the app running
+  win.on('closed', () => {
+    W.gone(entry); dropMoves(entry);
+    if (!W.front()) closeTextWindow();   // the hidden text window must not keep the app running
+  });
+  return entry;
 }
+const closeNow = entry => { entry.allowClose = true; if (!entry.win.isDestroyed()) entry.win.close(); };
+// → true: this window may close. The page asks in its own dialog (unsaved changes), so it must be visible — e.g. closed
+// from the taskbar. X clicked again while the question is open: the same question.
+function askClose(entry, all) {
+  if (entry.win.isMinimized()) entry.win.restore();
+  entry.win.focus();
+  return entry.asking ??= W.ask(entry, 'close-request', { all }).then(r => { entry.asking = null; return r === true || r?.error === 'gone'; });
+}
+// File > Exit: every window with unsaved files asks first; Cancel in one of them closes none.
+async function exitAll() {
+  for (const entry of W.all()) if (entry.docs.some(d => d.dirty) && !(await askClose(entry, true))) return;
+  for (const entry of W.all()) closeNow(entry);
+}
+const sendTo = (entry, channel, data) => entry.loaded.then(() => { if (!entry.win.isDestroyed()) entry.win.webContents.send(channel, data); });
 
-function send(cmd) { if (win) win.webContents.send('menu', cmd); }
+// a menu command goes to the window whose menu it was
+function send(cmd, w) { ((w && W.of(w)?.win) || frontWin())?.webContents.send('menu', cmd); }
 
 /* ---------- File Explorer menu jobs (SastraMenu.dll → --sastra-task / --sastra-list) ---------- */
 let taskWin = null, taskReady = false, taskQueue = [];
@@ -123,14 +151,14 @@ function handleTask(argv) {
   const t = menu.parseTaskArgs(argv); if (!t) return false;
   const paths = menu.readTaskList(t.list);
   if (!paths.length) return true;
-  if (t.task === 'combine') { if (!win) createWindow(); sendToMain('combine-paths', paths); }
+  if (t.task === 'combine') { if (!W.front()) createWindow(); sendToFront('combine-paths', paths); }
   else { taskQueue.push({ task: t.task, paths }); openTaskWindow(); flushTasks(); }
   return true;
 }
-function sendToMain(channel, data) {
-  const wc = win.webContents;
-  if (wc.isLoading()) wc.once('did-finish-load', () => wc.send(channel, data)); else wc.send(channel, data);
-  if (win.isVisible()) bringUp(win);
+function sendToFront(channel, data) {
+  const entry = W.front();
+  sendTo(entry, channel, data);
+  if (entry.win.isVisible()) bringUp(entry.win);
 }
 function openTaskWindow() {
   if (taskWin) { bringUp(taskWin); return; }
@@ -160,7 +188,7 @@ ipcMain.on('task-size', (e, h) => {
 
 function buildMenu() {
   // registerAccelerator:false = shortcut is shown in the menu, but the page handles the key itself.
-  const k = (label, accelerator, cmd) => ({ label, accelerator, registerAccelerator: false, click: () => send(cmd) });
+  const k = (label, accelerator, cmd) => ({ label, accelerator, registerAccelerator: false, click: (_i, w) => send(cmd, w) });
   const template = [
     { label: '&File', submenu: [
       k('&Open…', 'Ctrl+O', 'open'),
@@ -174,7 +202,10 @@ function buildMenu() {
       k('&Close Tab', 'Ctrl+W', 'closeTab'),
       k('Next Ta&b', 'Ctrl+Tab', 'nextTab'),
       k('Pre&vious Tab', 'Ctrl+Shift+Tab', 'prevTab'),
-      { label: 'E&xit', accelerator: 'Alt+F4', click: () => win && win.close() }
+      k('&Move Tab to New Window', undefined, 'moveTab'),
+      { type: 'separator' },
+      { label: 'Close Wi&ndow', accelerator: 'Alt+F4', click: (_i, w) => (w || frontWin())?.close() },
+      { label: 'E&xit', click: exitAll }   // every window
     ]},
     { label: '&Edit', submenu: [
       k('&Undo', 'Ctrl+Z', 'undo'),
@@ -198,23 +229,23 @@ function buildMenu() {
       k('&Hand Tool', 'H', 'hand'),
       k('&Select Tool', 'V', 'select'),
       { type: 'separator' },
-      { label: '&Two-Page View', click: () => send('twoPage') },
+      { label: '&Two-Page View', click: (_i, w) => send('twoPage', w) },
       k('&Maximize Page Area', 'F', 'focus'),
       k('P&resent from This Page', 'Shift+F5', 'present'),
       k('Present from the &Beginning', 'F5', 'presentStart'),
       { label: '&Theme', submenu: [
-        { id: 'theme-system', label: '&System', type: 'radio', click: () => send('themeSystem') },
-        { id: 'theme-light', label: '&Light', type: 'radio', click: () => send('themeLight') },
-        { id: 'theme-dark', label: '&Dark', type: 'radio', click: () => send('themeDark') }
+        { id: 'theme-system', label: '&System', type: 'radio', click: (_i, w) => send('themeSystem', w) },
+        { id: 'theme-light', label: '&Light', type: 'radio', click: (_i, w) => send('themeLight', w) },
+        { id: 'theme-dark', label: '&Dark', type: 'radio', click: (_i, w) => send('themeDark', w) }
       ]},
-      { label: '&Full Screen', accelerator: 'F11', click: () => win && win.setFullScreen(!win.isFullScreen()) },
+      { label: '&Full Screen', accelerator: 'F11', click: (_i, w) => { w ||= frontWin(); w?.setFullScreen(!w.isFullScreen()); } },
       { type: 'separator' },
-      { label: 'Developer Tools', accelerator: 'Ctrl+Shift+I', click: () => win && win.webContents.toggleDevTools() }
+      { label: 'Developer Tools', accelerator: 'Ctrl+Shift+I', click: (_i, w) => (w || frontWin())?.webContents?.toggleDevTools() }
     ]},
     { label: '&Help', submenu: [
-      { label: 'Check for &Updates…', click: () => send('checkUpdates') },   // answers in the page's own boxes
-      { label: "What's &New", click: () => send('whatsNew') },   // the page's What's new window (notes.js)
-      { label: '&About Sastra PDF', click: () => send('about') }   // the page shows its own About screen
+      { label: 'Check for &Updates…', click: (_i, w) => send('checkUpdates', w) },   // answers in the page's own boxes
+      { label: "What's &New", click: (_i, w) => send('whatsNew', w) },   // the page's What's new window (notes.js)
+      { label: '&About Sastra PDF', click: (_i, w) => send('about', w) }   // the page shows its own About screen
     ]}
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -244,8 +275,9 @@ async function remember(kind, dir){
 }
 async function startIn(kind){ await readFolders(); const d = folders[kind]; return d && await isDir(d) ? d : app.getPath('documents'); }
 
-ipcMain.handle('open-dialog', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Open PDF', defaultPath: await startIn('open'), properties: ['openFile', 'multiSelections'], filters: PDF_FILTER });
+const askerWin = e => BrowserWindow.fromWebContents(e.sender);   // a file dialog belongs to the window that asked
+ipcMain.handle('open-dialog', async e => {
+  const r = await dialog.showOpenDialog(askerWin(e), { title: 'Open PDF', defaultPath: await startIn('open'), properties: ['openFile', 'multiSelections'], filters: PDF_FILTER });
   if (r.canceled) return [];
   if (r.filePaths.length) remember('open', path.dirname(r.filePaths[0]));
   // only the names: the page reads each file itself (read-file), so its progress box can say which one
@@ -270,12 +302,12 @@ ipcMain.handle('swap-in', async (e, { filePath, data, backupName }) => {
 
 // A folder from the page: a bare drive ("E:", the folder of E:\Report.pdf) becomes "E:\" (path.isAbsolute says no to "E:")
 const folderFrom = d => typeof d === 'string' && /^[a-z]:$/i.test(d) ? d + '\\' : d;
-ipcMain.handle('save-dialog', async (_e, { defaultName, data, kind, dir: pageDir }) => {
+ipcMain.handle('save-dialog', async (e, { defaultName, data, kind, dir: pageDir }) => {
   const dir = folderFrom(pageDir), ext = (path.extname(defaultName).slice(1) || 'pdf').toLowerCase();
   const names = { pdf: 'PDF document', png: 'PNG image', jpg: 'JPEG image' };
   // dir: where the doc came from (Combine from the Explorer menu), else the last folder used
   const start = typeof dir === 'string' && path.isAbsolute(dir) && await isDir(dir) ? dir : await startIn('save');
-  const r = await dialog.showSaveDialog(win, {
+  const r = await dialog.showSaveDialog(askerWin(e), {
     title: kind === 'export' ? 'Export' : kind === 'pdf' ? 'Save as PDF' : kind === 'reduced' ? 'Save as Reduced Size PDF' : 'Save As',
     defaultPath: path.join(start, defaultName),
     filters: [{ name: names[ext] || ext.toUpperCase(), extensions: [ext] }]
@@ -338,8 +370,8 @@ ipcMain.handle('resolve-names', async (_e, groups, choice) => {
   return out;
 });
 // Split / Export with several files: pick the folder first, before anything is made → { dir } or null
-ipcMain.handle('pick-folder', async (_e, { title } = {}) => {
-  const r = await dialog.showOpenDialog(win, {
+ipcMain.handle('pick-folder', async (e, { title } = {}) => {
+  const r = await dialog.showOpenDialog(askerWin(e), {
     title: String(title || 'Choose a folder'), buttonLabel: 'Save here',
     defaultPath: await startIn('save'), properties: ['openDirectory', 'createDirectory']
   });
@@ -356,8 +388,73 @@ ipcMain.handle('make-dir', async (_e, dir) => {
   return (await isDir(d)) ? { dir: d } : { error: 'a file already has that name' };
 });
 
-ipcMain.on('close-now', () => { allowClose = true; if (win) win.close(); });
-ipcMain.on('set-title', (_e, t) => { if (win) win.setTitle(t); });
+ipcMain.on('close-now', e => { const entry = windowOf(e); if (entry) closeNow(entry); });   // its last tab was moved away
+ipcMain.on('set-title', (e, t) => { windowOf(e)?.win.setTitle(String(t)); });
+
+/* ---------- several windows: a tab can have its own (windows.js, app/windows.js) ---------- */
+ipcMain.on('docs-changed', (e, list) => { const entry = windowOf(e); if (entry) W.setDocs(entry, list); });
+ipcMain.on('answer', (e, token, value) => { const entry = windowOf(e); if (entry) W.answer(entry, token, value); });
+ipcMain.on('come-forward', e => { const entry = windowOf(e); if (entry) bringUp(entry.win); });
+ipcMain.handle('cursor-point', () => screen.getCursorScreenPoint());
+// A file already open in another window is shown there instead of opening twice
+ipcMain.handle('show-if-open', (e, p) => {
+  const at = W.docAt(p, windowOf(e)); if (!at) return false;
+  at.entry.win.webContents.send('show-doc', at.id); bringUp(at.entry.win);
+  return true;
+});
+// Moving a tab: the page that has it sends the file's bytes one version at a time (undo steps can hold many versions of a
+// big file), then the rest; the page at the other end opens it and says so. Only then does the first page close its tab.
+const moves = new Map();   // token → { from, target, fresh }
+let lastMove = 0;
+ipcMain.handle('move-begin', async (e, to) => {
+  const from = windowOf(e); if (!from) return { error: 'gone' };
+  const fresh = !Number.isInteger(to?.win);
+  let target;
+  if (fresh) {
+    const point = Number.isFinite(to?.point?.x) && Number.isFinite(to?.point?.y) ? { x: Math.round(to.point.x), y: Math.round(to.point.y) } : null;
+    const area = (point ? screen.getDisplayNearestPoint(point) : screen.getDisplayMatching(from.win.getBounds())).workArea;
+    target = createWindow({ bounds: placeWindow({ point, from: from.win.getNormalBounds(), area }) });
+  } else target = W.byId(to.win);
+  if (!target || target === from) return { error: 'gone' };
+  const token = ++lastMove; moves.set(token, { from, target, fresh });
+  await Promise.race([target.loaded, target.closed]);
+  if (target.win.isDestroyed() || !moves.has(token)) { moves.delete(token); return { error: 'gone' }; }
+  return { token };
+});
+const moveOf = (e, token) => { const m = moves.get(token); return m && m.from === windowOf(e) && !m.target.win.isDestroyed() ? m : null; };
+ipcMain.handle('move-part', (e, token, data) => {
+  const m = moveOf(e, token); if (!m) return false;
+  m.target.win.webContents.send('take-part', { move: token, data });
+  return true;
+});
+ipcMain.handle('move-end', async (e, token, meta) => {
+  const m = moveOf(e, token); moves.delete(token);
+  if (!m) return { error: 'gone' };
+  const r = await W.ask(m.target, 'take-doc', { move: token, meta });
+  if (r?.ok) bringUp(m.target.win); else closeFresh(m);
+  return r;
+});
+// A window made for a tab that never arrived closes again.
+function closeFresh(m) { if (m.fresh && !m.target.win.isDestroyed() && !m.target.docs.length) closeNow(m.target); }
+// The window a tab was coming from is gone half-way
+function dropMoves(entry) {
+  for (const [token, m] of [...moves]) if (m.from === entry) {
+    moves.delete(token);
+    if (!m.target.win.isDestroyed()) m.target.win.webContents.send('take-part', { move: token, drop: true });
+    closeFresh(m);
+  }
+}
+// A tab of window `win` let go over the window that asks: dock it there (at = its place), or give it its own window (out)
+ipcMain.on('pull-tab', (e, o) => {
+  const me = windowOf(e), from = W.byId(o?.win);
+  if (!me || !from || !Number.isInteger(o.id)) return;
+  from.win.webContents.send('push-tab', { id: o.id, to: o.out ? { point: screen.getCursorScreenPoint() } : { win: me.id, at: o.at } });
+});
+// Pages (null = all) of a file open in another window, for Combine and pages dragged across → { data, name, n } | { error, name }
+ipcMain.handle('ask-doc', (_e, o) => {
+  const entry = W.byId(o?.win);
+  return entry ? W.ask(entry, 'lend-doc', { id: o.id, pages: o.pages ?? null }) : { error: 'gone' };
+});
 // The page owns the theme choice; the title bar and the View > Theme radio follow it.
 ipcMain.on('set-theme', (_e, t) => {
   if (!['system', 'light', 'dark'].includes(t)) return;
@@ -368,7 +465,7 @@ ipcMain.on('set-theme', (_e, t) => {
 });
 // ☰ in the logo row (or Alt / F10): the app menu drops down under it — x, y in the page's pixels
 ipcMain.on('show-menu', (e, x, y) => {
-  if (!win || e.sender !== win.webContents) return;
+  const win = windowOf(e)?.win; if (!win) return;
   Menu.getApplicationMenu()?.popup({ window: win, x: Math.max(0, Math.round(+x) || 0), y: Math.max(0, Math.round(+y) || 0) });
 });
 ipcMain.on('show-folder', (_e, p) => { if (p) shell.showItemInFolder(p); });
@@ -382,12 +479,11 @@ const DUPLEX = ['simplex', 'shortEdge', 'longEdge'];
 const defaultPrinter = () => new Promise(res => execFile('reg.exe',
   ['query', 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows', '/v', 'Device'], { windowsHide: true },
   (err, out) => { const m = !err && /Device\s+REG_SZ\s+([^,\r\n]+)/.exec(out); res(m ? m[1].trim() : ''); }));
-async function printerList() {
-  if (!win) return [];
-  const [list, def] = await Promise.all([win.webContents.getPrintersAsync(), defaultPrinter()]);
+async function printerList(wc) {
+  const [list, def] = await Promise.all([wc.getPrintersAsync(), defaultPrinter()]);
   return list.map(p => ({ name: p.name, displayName: p.displayName || p.name, isDefault: p.name === def }));
 }
-ipcMain.handle('printers', () => printerList());
+ipcMain.handle('printers', e => printerList(e.sender));
 
 // Form boxes whose font can't show what was typed (Khmer): the text set by Chromium in a hidden window (app/textbox.html,
 // the app's own Noto Sans Khmer, shaped correctly) and printed to a one-page PDF the size of the box. app/form-look.js
@@ -426,14 +522,13 @@ async function makeTextPdf(o) {
   return new Uint8Array(data);
 }
 ipcMain.handle('text-pdf', (e, o) => {
-  if (!win || e.sender !== win.webContents) return null;
+  if (!windowOf(e)) return null;
   const job = textQueue.then(() => makeTextPdf(o)).catch(err => { console.warn('text-pdf: ' + (err?.message || err)); return null; });
   textQueue = job;
   return job;
 });
-ipcMain.handle('print', (_e, o = {}) => new Promise(res => {
-  if (!win) return res({ ok: false, reason: 'no window' });
-  win.webContents.print({
+ipcMain.handle('print', (e, o = {}) => new Promise(res => {
+  e.sender.print({
     silent: true, printBackground: true, landscape: false, collate: true,
     deviceName: String(o.deviceName || ''),
     copies: Math.max(1, Math.min(999, Math.floor(+o.copies) || 1)),
@@ -445,8 +540,8 @@ ipcMain.handle('print', (_e, o = {}) => new Promise(res => {
 }));
 // "Properties": Windows' own Printing preferences for that printer (tray, quality…). Unlike Acrobat's
 // per-job Properties, what is changed there stays as the printer's default for this user.
-ipcMain.handle('printer-prefs', async (_e, name) => {
-  if (!(await printerList()).some(p => p.name === name)) return false;
+ipcMain.handle('printer-prefs', async (e, name) => {
+  if (!(await printerList(e.sender)).some(p => p.name === name)) return false;
   execFile('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', name], () => {});
   return true;
 });
@@ -473,8 +568,8 @@ function startStoreUpdates() {
     : { command: path.join(process.resourcesPath, 'store-update', 'SastraStoreUpdate.exe'), log });
   storeUp = storeUpdates.createStoreUpdater({
     run, log, current: app.getVersion(),
-    send: s => { if (win) win.webContents.send('store-update', s); },
-    hwnd: () => win ? win.getNativeWindowHandle().readBigUInt64LE(0).toString() : null,
+    send: s => { for (const { win } of W.all()) win.webContents.send('store-update', s); },   // the badge is in every window
+    hwnd: () => frontWin()?.getNativeWindowHandle().readBigUInt64LE(0).toString() ?? null,
     taskOpen: () => !!taskWin,
     // Loading it is what asks Windows to open the app again after the update closes it (store-update/restart.cpp)
     registerRestart: () => { if (app.isPackaged) process.dlopen({ exports: {} }, path.join(process.resourcesPath, 'store-update', 'SastraRestart.node')); }
@@ -514,7 +609,7 @@ ipcMain.handle('menu-repair', async (_e, action) => {
   }
   return {};
 });
-ipcMain.handle('initial-paths', () => { const p = pendingPaths; pendingPaths = []; return p; });
+ipcMain.handle('initial-paths', e => windowOf(e)?.paths.splice(0) || []);
 
 app.whenReady().then(() => {
   app.setAppUserModelId('kh.sastra.pdf');
@@ -523,10 +618,10 @@ app.whenReady().then(() => {
   buildMenu();
   nativeTheme.on('updated', paintBar);   // theme "System" and Windows switched light ↔ dark
   if (app.isPackaged && !STORE) menu.cleanOld(path.dirname(process.execPath));   // the Store copy has no DLL moved aside
-  if (handleTask(process.argv)) { if (!win && !taskWin) app.quit(); return; }
-  pendingPaths = pdfArgs(process.argv);
-  if (pendingPaths.length) remember('open', path.dirname(pendingPaths[0]));
-  createWindow();
+  if (handleTask(process.argv)) { if (!W.front() && !taskWin) app.quit(); return; }
+  const paths = pdfArgs(process.argv);
+  if (paths.length) remember('open', path.dirname(paths[0]));
+  createWindow({ paths });
   // a right-click job alone (above) never checks; electron-updater is loaded only here. The update address is locked:
   // only a copy built by the release job carries the key (update-config.json), so a copy without it doesn't check.
   if (updates.updatesRunHere({ packaged: app.isPackaged, platform: process.platform, portable: !!process.env.PORTABLE_EXECUTABLE_DIR, store: STORE })) {
@@ -535,7 +630,7 @@ app.whenReady().then(() => {
     if (!key) log('no update key (update-config.json): this copy does not check for updates');
     else up = updates.createUpdater({
       updater: require('electron-updater').autoUpdater, current: app.getVersion(), key, log,
-      send: (channel, v) => { if (win) win.webContents.send(channel, v); }
+      send: (channel, v) => { frontWin()?.webContents.send(channel, v); }   // asked in one window only
     });
   }
 });

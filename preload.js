@@ -5,6 +5,9 @@ contextBridge.exposeInMainWorld('sastra', {
   isDesktop: true,
   // window title tag from main.js: "Sastra PDF v1.0.0", or "Sastra PDF v1.0.0 (dev)" when run from source
   appTitle: (process.argv.find(a => a.startsWith('--sastra-title=')) || '--sastra-title=Sastra PDF').slice('--sastra-title='.length),
+  // several windows (main.js / windows.js): this window's number, and whether it was made for a tab
+  winId: +(process.argv.find(a => a.startsWith('--sastra-win=')) || '').slice('--sastra-win='.length) || 0,
+  extra: process.argv.includes('--sastra-extra'),
   openDialog: () => ipcRenderer.invoke('open-dialog'),
   readFile: p => ipcRenderer.invoke('read-file', p),
   writeFile: (filePath, data) => ipcRenderer.invoke('write-file', { filePath, data }),
@@ -42,6 +45,23 @@ contextBridge.exposeInMainWorld('sastra', {
   onMenu: fn => ipcRenderer.on('menu', (_e, cmd) => fn(cmd)),
   onOpenPaths: fn => ipcRenderer.on('open-paths', (_e, paths) => fn(paths)),
   onCombinePaths: fn => ipcRenderer.on('combine-paths', (_e, paths) => fn(paths)),
-  onCloseRequest: fn => ipcRenderer.on('close-request', () => fn()),
+  // main asks, the page answers with the same token (close-request, take-doc, lend-doc)
+  answer: (token, value) => ipcRenderer.send('answer', token, value),
+  onCloseRequest: fn => ipcRenderer.on('close-request', (_e, q) => fn(q)),
+  docsChanged: list => ipcRenderer.send('docs-changed', list),
+  onOtherDocs: fn => ipcRenderer.on('other-docs', (_e, o) => fn(o)),
+  showIfOpen: p => ipcRenderer.invoke('show-if-open', p),
+  onShowDoc: fn => ipcRenderer.on('show-doc', (_e, id) => fn(id)),
+  cursorPoint: () => ipcRenderer.invoke('cursor-point'),
+  comeForward: () => ipcRenderer.send('come-forward'),
+  moveBegin: to => ipcRenderer.invoke('move-begin', to),
+  movePart: (token, data) => ipcRenderer.invoke('move-part', token, data),
+  moveEnd: (token, meta) => ipcRenderer.invoke('move-end', token, meta),
+  onTakePart: fn => ipcRenderer.on('take-part', (_e, p) => fn(p)),
+  onTakeDoc: fn => ipcRenderer.on('take-doc', (_e, q) => fn(q)),
+  pullTab: o => ipcRenderer.send('pull-tab', o),
+  onPushTab: fn => ipcRenderer.on('push-tab', (_e, o) => fn(o)),
+  askDoc: (win, id, pages) => ipcRenderer.invoke('ask-doc', { win, id, pages }),
+  onLendDoc: fn => ipcRenderer.on('lend-doc', (_e, q) => fn(q)),
   onFullScreen: fn => ipcRenderer.on('full-screen', (_e, on) => fn(!!on))
 });

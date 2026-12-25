@@ -27,7 +27,7 @@ function storeProblems(dist, msix) {
   if (there(res, 'app-update.yml')) problems.push('app-update.yml is inside (the Store updates this copy)');
   let files = [];
   try { files = asarFiles(path.join(res, 'app.asar')); } catch (e) { problems.push('app.asar could not be read: ' + e.message); }
-  if (files.length && !files.includes('store.js')) problems.push('store.js is not inside (main.js needs it)');
+  for (const f of ['store.js', 'windows.js']) if (files.length && !files.includes(f)) problems.push(`${f} is not inside (main.js needs it)`);
   if (files.includes('update-config.json') || there(res, 'app', 'update-config.json')) problems.push('the update key (update-config.json) is inside');
   return problems;
 }
