@@ -45,7 +45,8 @@ Dragging tabs, the tab's right-click menu, packing and unpacking a file, lending
 - Bytes go over one piece at a time (undo steps can hold many versions of a big file), each version once: steps that
   share bytes still share them afterwards (undo compares them).
 - **Esc**: inside any Sastra window a real drop arrives only when the mouse was let go. Outside (desktop, another
-  program) Windows says "nothing" both for a drop and for Esc, so the page waits 300 ms for the Esc key's release.
+  program) Windows says "nothing" both for a drop and for Esc, so the page waits 300 ms for the Esc key's release. Nor
+  can a "yes" be trusted there: many web pages accept any drop. A tab counts as taken only when a Sastra window took it.
 - Which window a drag comes from is in the drag's type name (`application/x-sastra-tab-w3`), the only thing readable
   before the drop.
 ### Unsaved questions

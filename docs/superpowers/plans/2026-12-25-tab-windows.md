@@ -39,38 +39,38 @@
 - `W.ask(entry, channel, data) → Promise` sends `{ token, ...data }`; `W.answer(entry, token, value)` (only from the window asked)
 - `placeWindow({ point, from, area, cascade }) → { x, y, width, height }`
 
-- [ ] Write unit tests: order after `touched`; `other-docs` leaves out a window's own files; `holder` ignores case and answers null when files are in different windows; `ask` resolves with the answer, with `{ error:'gone' }` when the window closes, and ignores an answer from another window; `placeWindow` keeps the window inside `area`, ≤ 75 % × 90 % of it, ≥ 720 × 480, the point over its tab row; `cascade` 40 px from `from`.
-- [ ] Run `node --test` → fails (no module). Implement. Run → passes. Commit.
+- [x] Write unit tests: order after `touched`; `other-docs` leaves out a window's own files; `holder` ignores case and answers null when files are in different windows; `ask` resolves with the answer, with `{ error:'gone' }` when the window closes, and ignores an answer from another window; `placeWindow` keeps the window inside `area`, ≤ 75 % × 90 % of it, ≥ 720 × 480, the point over its tab row; `cascade` 40 px from `from`.
+- [x] Run `node --test` → fails (no module). Implement. Run → passes. Commit.
 
 ### Task 2: main.js / preload.js — more than one main window
 **Files:** Modify `main.js`, `preload.js`; Test `<scratch>/t/windows-test.js` (group 1)
 
 **Interfaces — Produces (preload):** `winId`, `extra`, `docsChanged(list)`, `onOtherDocs(fn)`, `showIfOpen(path) → bool`, `cursorPoint() → {x,y}`, `comeForward()`, `moveBegin(to) → { token } | { error }` (`to` = `{ win }` | `{ point }` | null = beside), `movePart(token, buffer)`, `moveEnd(token, meta) → { ok }`, `onTakePart(fn)`, `onTakeDoc(fn)`, `pullTab({ win, id, at, out })`, `onPushTab(fn)`, `askDoc(win, id, pages|null) → { data, name, n } | { error, name }`, `onLendDoc(fn)`, `answer(token, value)`, `closeAnswer(ok)`; `onCloseRequest(fn({ all }))`.
 
-- [ ] Every `win` use goes to the sender's window, the menu's window, all windows, or the front one (see the spec's list).
-- [ ] Menu: File › Move Tab to New Window (`moveTab`), Close Window (Alt+F4), Exit (all).
-- [ ] Test: start-up file, second launch, About, dialogs' parent and title still as before with one window. Commit.
+- [x] Every `win` use goes to the sender's window, the menu's window, all windows, or the front one (see the spec's list).
+- [x] Menu: File › Move Tab to New Window (`moveTab`), Close Window (Alt+F4), Exit (all).
+- [x] Test: start-up file, second launch, About, dialogs' parent and title still as before with one window. Commit.
 
 ### Task 3: app/windows.js — tabs move
 **Files:** Create `app/windows.js`; Modify `app/index.html` (tabs, openDoc, runOpen, menus, boot); Test group 2
 
 **Interfaces — Produces:** `SastraWindows.init(api)`, `.tab(el, d)` (drag + right-click), `.move(d, to)`, `.report()`, `.others()`, `.pack(d)`, `.unpack(meta, blobs)`; `openDoc(bytes, name, opts)` accepts `opts.carry`, `opts.at`.
 
-- [ ] Tests: reorder; tear off onto the page area and outside; Esc; dock back at the line; move from the right-click menu; the only tab can't be torn off; unsaved dot, marks, undo/redo, form values (typed a moment ago), page, zoom, selection survive; a protected file moves; a file that won't open at the other end stays; the emptied window closes; a file already open elsewhere comes to the front.
-- [ ] Implement, run, commit.
+- [x] Tests: reorder; tear off onto the page area and outside; Esc; dock back at the line; move from the right-click menu; the only tab can't be torn off; unsaved dot, marks, undo/redo, form values (typed a moment ago), page, zoom, selection survive; a protected file moves; a file that won't open at the other end stays; the emptied window closes; a file already open elsewhere comes to the front.
+- [x] Implement, run, commit.
 
 ### Task 4: pages between windows
 **Files:** Modify `app/index.html` (thumbnail drag, `copyPagesTo`), `app/windows.js` (lend); Test group 3
-- [ ] Tests: red line in the other window's panel; drop copies there as one undo step, the source unchanged; drop on a tab = at the end; protected source says so; the source's unsaved marks are in the copy. Implement, commit.
+- [x] Tests: red line in the other window's panel; drop copies there as one undo step, the source unchanged; drop on a tab = at the end; protected source says so; the source's unsaved marks are in the copy. Implement, commit.
 
 ### Task 5: combine across windows
 **Files:** Modify `app/index.html` (`renderCombine`, `combine`); Test group 4
-- [ ] Tests: other window's file listed, marked, unticked; ticked + own file → one tab with both, in list order; the list follows a rename / close there; protected refused. Implement, commit.
+- [x] Tests: other window's file listed, marked, unticked; ticked + own file → one tab with both, in list order; the list follows a rename / close there; protected refused. Implement, commit.
 
 ### Task 6: closing, Exit, updates, theme
 **Files:** Modify `app/index.html`, `main.js`; Test group 5
-- [ ] Tests: X asks only about its own files and says "this window"; Exit asks per window, Cancel closes nothing; the update question names the other window's files; a theme change reaches the other window. Implement, commit.
+- [x] Tests: X asks only about its own files and says "this window"; Exit asks per window, Cancel closes nothing; the update question names the other window's files; a theme change reaches the other window. Implement, commit.
 
 ### Task 7: real mouse, regressions, notes
-- [ ] A real drag (Windows mouse events) between two windows, out of the app, and Esc.
-- [ ] CLAUDE.md: layout, "Tabs in windows", status, what the release notes need. Commit.
+- [x] A real drag (Windows mouse events) between two windows, out of the app, and Esc.
+- [x] CLAUDE.md: layout, "Tabs in windows", status, what the release notes need. Commit.

@@ -293,7 +293,7 @@ body.pages-resizing,body.pages-resizing *{cursor:col-resize!important}
 .citem+.citem{border-top:1px solid var(--line)}
 .citem label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;cursor:pointer}
 .citem .cn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.citem .cw{font-size:11px;color:var(--muted);flex:none}   /* open in another window */
+.citem .ct{display:flex;flex-direction:column;min-width:0;line-height:1.3}.citem .cw{font-size:11px;color:var(--muted)}   /* cw: open in another window */
 .citem .cp{font-family:var(--mono);font-size:11px;color:var(--muted);flex:none}
 .citem .btn.icon{width:24px;height:24px}
 .citem .btn.icon svg{width:14px;height:14px}
@@ -1856,9 +1856,9 @@ function renderCombine(){
   state.combine.forEach((c,k) => {
     const d = combineDoc(c);
     const row = document.createElement('div'); row.className='citem';
-    row.innerHTML = `<label><input type="checkbox" id="cb${c.id}" ${c.on?'checked':''}><span class="cn"></span></label>${d.win ? '<span class="cw" title="Open in another Sastra PDF window">other window</span>' : ''}<span class="cp">${d.n} p</span>
+    row.innerHTML = `<label><input type="checkbox" id="cb${c.id}" ${c.on?'checked':''}><span class="ct"><span class="cn"></span>${d.win ? '<span class="cw">other window</span>' : ''}</span></label><span class="cp">${d.n} p</span>
       <button class="btn icon" data-m="-1" title="Move up" ${k===0?'disabled':''}>${svg('up')}</button><button class="btn icon" data-m="1" title="Move down" ${k===state.combine.length-1?'disabled':''}>${svg('down')}</button>`;
-    row.querySelector('.cn').textContent = d.name;
+    row.querySelector('.cn').textContent = row.title = d.name;
     row.querySelector('input').onchange = e => { c.on = e.target.checked; updateUI(); };
     row.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const j = k + +b.dataset.m; [state.combine[k], state.combine[j]] = [state.combine[j], state.combine[k]]; renderCombine(); });
     el.appendChild(row);

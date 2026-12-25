@@ -18,6 +18,7 @@ let app, tabsEl, strip;
 let others = { windows: 1, docs: [] };   // the other windows' open files: { win, id, name, n, path, dirty }
 let told = '';                            // what main was last told about this window's files
 let overMe = false;                       // a tab of this window is over this window
+let taken = false;                        // a Sastra window took the tab being dragged
 const parts = new Map();                  // move → the bytes that arrived so far
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -140,21 +141,22 @@ const byId = id => api.state.docs.find(d => d.id === id);
 function tab(el, d) {
   el.draggable = true;
   el.addEventListener('dragstart', e => {
-    e.dataTransfer.effectAllowed = 'move'; overMe = true;
+    e.dataTransfer.effectAllowed = 'move'; overMe = true; taken = false;
     e.dataTransfer.setData(TAB + me, JSON.stringify({ win: me, id: d.id }));
     requestAnimationFrame(() => el.classList.add('dragging'));   // after Windows took its picture
   });
   el.addEventListener('dragend', e => { el.classList.remove('dragging'); clearLine(); dropped(d, e.dataTransfer.dropEffect); });
   el.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(d, el, e); });
 }
-// Let go where no Sastra window took it: on the desktop or another program = its own window there. Esc ends a drag with
-// the very same answer, but then the key comes up in this window a moment later. Over this window it was Esc (or a box is
-// open): this window takes tabs everywhere.
+// Let go where no Sastra window took it: on the desktop or another program = its own window there. Windows' own answer
+// (effect) can't be trusted for that: many web pages say yes to any drop. A Sastra window that took it says so within the
+// wait (push-tab). Esc ends a drag with the same answer as the desktop, "none", but then the key comes up in this window
+// a moment later. Over this window it was Esc (or a box is open): this window takes tabs everywhere.
 async function dropped(d, effect) {
-  if (!desk || effect !== 'none' || overMe || api.state.docs.length < 2) return;
+  if (!desk || taken || overMe || api.state.docs.length < 2) return;
   const point = desk.cursorPoint();   // now: the mouse moves on
-  if (await escapeKey()) return;
-  if (byId(d.id)) move(d, { point: await point });
+  if (await escapeKey() && effect === 'none') return;
+  if (!taken && byId(d.id)) move(d, { point: await point });
 }
 const escapeKey = () => new Promise(res => {
   const done = v => { clearTimeout(t); for (const k of ['keyup', 'keydown']) window.removeEventListener(k, key, true); res(v); };
@@ -179,7 +181,8 @@ function drop(e) {
   clearLine(); if (api.blocked()) return;
   e.preventDefault();
   const got = read(e, TAB), row = inRow(e), { at } = tabSpot(e.clientX); if (!got) return;
-  if (from !== me) return desk?.pullTab({ win: from, id: got.id, at, out: !row });   // the window it comes from does the moving
+  if (from === me) taken = true;
+  else return desk?.pullTab({ win: from, id: got.id, at, out: !row });   // the window it comes from does the moving
   if (row) return reorder(got.id, at);
   const d = byId(got.id); if (d && desk) desk.cursorPoint().then(point => move(d, { point }));
 }
@@ -249,7 +252,7 @@ function init(o) {
   desk.onShowDoc(id => { if (byId(id) && id !== api.state.activeId) api.activate(id); });
   desk.onTakePart(p => { if (p.drop) { parts.delete(p.move); return; } parts.set(p.move, [...(parts.get(p.move) || []), p.data]); });
   desk.onTakeDoc(q => take(q));
-  desk.onPushTab(p => { const d = byId(p.id); if (d) move(d, p.to); });
+  desk.onPushTab(p => { taken = true; const d = byId(p.id); if (d) move(d, p.to); });
   desk.onLendDoc(q => lend(q));
 }
 

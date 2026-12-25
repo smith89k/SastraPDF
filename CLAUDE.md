@@ -20,6 +20,10 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
                        printing (printer list, silent print, printer preferences)
     preload.js         contextBridge API `window.sastra` (open/read/write/save dialog,
                        menu events, close request, setTheme, webUtils.getPathForFile)
+    windows.js         The open main windows, no Electron inside (node --test works): used-last order, which files are open where,
+                       questions between pages by token, `placeWindow`. See "Tabs in their own windows"
+    app/windows.js     `window.SastraWindows`: dragging tabs, a tab's right-click menu, handing an open file to another window,
+                       lending pages to other windows
     app/index.html     The whole app UI + PDF logic in one file (HTML/CSS/JS, no build step)
     app/print.js       Printing only (classic script, `window.SastraPrint`): page choice, sheet
                        layouts, sheet drawing, the print screen (laid out like Bohpum's), the print run and
@@ -287,6 +291,23 @@ The full history of how this project was planned and built is in `docs/HISTORY.m
   `CSS.getPlatformFontsForNode`: Khmer OS Content on screen, KhmerOScontent embedded in the saved look.
   Not done: Fill & Sign (text anywhere, signatures), XFA-only forms, form editing. Tests: t\\forms-test.js (groups 1–10),
   t\\unit\\form-look.test.js, t\\make-forms.js makes the forms.
+- Tabs in their own windows (since 2026-12-25, the user: "can i move 1 tab to separate window?", "yes, add it like acrobat"; then "make it
+  too" for pages and Combine across windows; spec/plan docs/superpowers/*/2026-12-25-tab-windows*). Every window is a full
+  app/index.html in its own process; main.js has no `win` any more: `W` (windows.js), `windowOf(e)` = the window that asked, `frontWin()`
+  = used last (files from Explorer, menu commands with no window, "update ready"). **A new IPC handler must use the asking window,
+  never "the" window.** Every page reports its files on `renderTabs` (`docs-changed`) and hears the others' (`other-docs`).
+  Moving (`SastraWindows.move`): `move-begin` (picks or makes the window) → `move-part` per DISTINCT bytes (undo steps share them, and
+  undo compares by identity, so `pack`/`unpack` keep the sharing) → `move-end` → the other page's `take` opens it with `openDoc(…,
+  { carry, values, at })` and answers; **only then does the source close its tab** (`closeDoc(id, true)`), and its window if that was the
+  last. Anything goes wrong → the tab stays, toast. The source is `inert` meanwhile. Anything new kept per document (`d.x`) must go into
+  `pack` if it should survive a move. Dropping: a tab row (+16 px) docks at the red line, anywhere else in a Sastra window = a new
+  window there (the app starts maximized, so its own page area counts as "out"); the only tab of a window can't be torn off. The drag
+  type's NAME carries the window number (`application/x-sastra-tab-w3`, `…-pages-w3`): data can't be read before the drop. Outside
+  Sastra: `dragend`'s dropEffect can't be trusted (web pages in Chrome accept any drop), so a tab is taken only if a Sastra window says so
+  (`push-tab`); Esc gives "none" as the desktop does, so 300 ms are left for the Esc key's release. Pages from another window are always
+  copied (`borrow` → `ask-doc` → the other page's `lend`, marks and form values in). Closing: X / Alt+F4 = this window ("Close this
+  window anyway?"), ☰ › File › Exit = all, each window with unsaved files asks first and Cancel closes none; an update closes all, so
+  `askUnsaved(…, 'app')` names every window's files. The theme follows through localStorage's `storage` event.
 - Crop (since 2026-11-05, the user: "add crop function like acrobat"; "go" = Acrobat's way, no written spec): `#oCrop` in Organize pages, the right-click menu, ☰ Edit. Tool `crop`: drag a box (`.crop-box`, stored as fractions of the page, so zoom just works), move or resize it; double-click it or Enter opens `.crop-panel`; double-click elsewhere or Type margins… opens it with the page's current margins. The double-click is found with `elementFromPoint`: pointer capture retargets it to the viewer. A crop only sets `/CropBox` (`SastraCrop.cropPages`, then `commit`), so it undoes, and zero margins bring the page back even after saving. Margins are as shown on screen (`marginsOf`/`boxFrom` handle /Rotate) from the /MediaBox, and every chosen page gets the same ones from its own edges; at least 14 pt must be left. The preview and Remove white margins (`inkBounds`, this page's only, then the same margins for all chosen, as Acrobat) draw the WHOLE page: a `PageViewport` with viewBox = the media box, built with `page.getViewport().constructor`, since `getViewport` itself only knows the cropped part. Same margins again = no undo step. Protected files refuse (`refuseProtected`); a signed file gets a warning in the toast. No Change Page Size, Trim/Art/Bleed boxes or Constrain Proportions. Held near the view's edge a drag scrolls the page (`autoScroll`), since most pages are taller than the window. Margins ignore /UserUnit (very large-format pages show the wrong mm). No cropping while Maximized. Real Acrobat (`AcroExch.PDPage.GetSize`) read the sizes of a straight, a turned, a not-at-0,0 and an uncropped page as expected. Tests: t\\crop-test.js, t\\unit\\crop.test.js.
 - Maximized + zoomed in (since 2026-11-05): `setFlow` puts `#app.flow` on when the page no longer fits (`d.fit !== 'page'`, zoom past page fit): every page shows, so the hand tool and the wheel move across them; `viewAnchor` keeps the page in view when that changes; arrows jump a page; Ctrl+0 is the one-page view again.
 - Two-page view (since 2026-11-05, the user: always 1-2, 3-4): `two` (localStorage `sastra-two-page`), `#pages.two` grid, `.page.pair` = the current page's partner `partner(d, i)`, `stepPage` moves a pair, `fitZoom` fits a pair. Present stays one page. `#bTwo` goes with Fit width / Fit page as the row narrows.
@@ -869,6 +890,11 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   font. dist-store\Sastra-PDF-Store-1.6.1.msix (167 891 072 bytes, SHA-256 bc274291…ef81fdf07, Identity 1.6.1.0),
   store-check passed. Before it: forms-test 59, the Khmer box tests (9 + 4), unit 17. Its Store text (docs/store-listing.md)
   also carries 1.6.0's lines, in case 1.6.0 was never submitted. Still to do: submit it in Partner Center.
+- **Tabs in their own windows (2026-12-25, on main, not pushed)**: see above. Tests in this session's scratchpad `t\`
+  (…\915732704769\scratchpad\t): unit/windows 5, move 37, safe 12, pages 21, close 19, rest 9, store 5, browser 5, khmer 1, and
+  mouse-test 10 = the REAL Windows mouse (mouse.ps1; it moves the cursor for some 15 s, and found what script-made drags
+  couldn't: Chrome accepting the drop). At release: What's new entry (tab in its own window, pages and Combine across
+  windows, Exit closes all) and the Store's "What's new in this version". store-check.js now also wants windows.js in the package.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
