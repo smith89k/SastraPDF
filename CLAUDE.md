@@ -890,11 +890,15 @@ menu kept. The same copy's checks after the history rewrite and force-push (12:4
   font. dist-store\Sastra-PDF-Store-1.6.1.msix (167 891 072 bytes, SHA-256 bc274291…ef81fdf07, Identity 1.6.1.0),
   store-check passed. Before it: forms-test 59, the Khmer box tests (9 + 4), unit 17. Its Store text (docs/store-listing.md)
   also carries 1.6.0's lines, in case 1.6.0 was never submitted. Still to do: submit it in Partner Center.
-- **Tabs in their own windows (2026-12-25, on main, not pushed)**: see above. Tests in this session's scratchpad `t\`
+- **Tabs in their own windows (2026-12-25)**: see above. Tests in this session's scratchpad `t\`
   (…\915732704769\scratchpad\t): unit/windows 5, move 37, safe 12, pages 21, close 19, rest 9, store 5, browser 5, khmer 1, and
   mouse-test 10 = the REAL Windows mouse (mouse.ps1; it moves the cursor for some 15 s, and found what script-made drags
-  couldn't: Chrome accepting the drop). At release: What's new entry (tab in its own window, pages and Combine across
-  windows, Exit closes all) and the Store's "What's new in this version". store-check.js now also wants windows.js in the package.
+  couldn't: Chrome accepting the drop). store-check.js now also wants windows.js in the package.
+- **1.7.0 built on this PC on 2026-12-25** (the user: "push it, build store package here"): tabs in their own windows, pages and
+  Combine across windows. dist-store\Sastra-PDF-Store-1.7.0.msix (167 903 815 bytes, SHA-256 3fd7cf1e…0e8c39d9, Identity 1.7.0.0),
+  store-check passed; the packaged app passed move 37, safe 12, pages 21, close 19. The Store had 1.6.1 live that day (asked
+  displaycatalog.mp.microsoft.com/v7.0/products/9P768LL4RTVP, which names the package's version). Still to do: submit it in
+  Partner Center with the 1.7.0 text in docs/store-listing.md.
 - Next steps: keep Electron on a supported version (each major gets about 6 months of fixes);
   re-run the Playwright checks after every upgrade. Code signing would stop SmartScreen warnings.
 
